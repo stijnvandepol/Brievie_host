@@ -1,9 +1,10 @@
-"""The AI's tasks: the instruction, the schema and the reading of the answer follow the
-tasks of the request (S 5 of the design of the page AI and privacy). Pure: no database."""
+"""The AI's tasks: the instruction, the schema, the reading of the answer and the request
+that leaves (`outgoing.prepare`) follow the tasks of the request (S 5 of the design of the
+page AI and privacy). Pure: no database."""
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from itertools import combinations
 from pathlib import Path
@@ -11,11 +12,13 @@ from typing import cast
 
 import pytest
 
-from apps.pipeline.choices import AI_TASKS, CONFIRM_TASKS, Choice, ExtractionRequest
-from apps.pipeline.masking import TagMap
-from apps.pipeline.outgoing import parse_answer
-from apps.pipeline.providers import system_prompt
+from apps.pipeline.choices import AI_TASKS, CONFIRM_TASKS, Choice, ExtractionRequest, aliased
+from apps.pipeline.masking import KnownEntities, KnownPerson, MaskPolicy, Preset, TagMap
+from apps.pipeline.models import PRIVACY_CATEGORIES
+from apps.pipeline.outgoing import Letter, parse_answer, prepare
+from apps.pipeline.providers import system_prompt, user_message
 from apps.pipeline.schema import ExtractionPayload, json_schema
+from apps.pipeline.settings_service import mask_policy
 
 FIXTURES = Path(__file__).parent / "fixtures"
 ALL = frozenset(AI_TASKS)
@@ -235,3 +238,143 @@ def test_an_unknown_tag_in_what_was_not_asked_still_counts() -> None:
 
     assert parsed is not None
     assert (parsed.payload.summary, parsed.dropped) == ("", 1)
+
+
+# --- the request that leaves ----------------------------------------------------------------
+
+JO = KnownPerson(uuid.UUID(int=101), "Jo Smit")
+SAM = KnownPerson(uuid.UUID(int=102), "Sam Bakker")
+LABELS = ((uuid.UUID(int=201), "Auto"), (uuid.UUID(int=202), "Post Smit"))
+FULL = mask_policy("full", PRIVACY_CATEGORIES)
+STRICT = MaskPolicy(Preset.STRICT)
+OWN_NETWORK = MaskPolicy.bsn_only()
+EVERY_PRESET = [
+    ("full", FULL),
+    ("full", OWN_NETWORK),
+    ("masked", MaskPolicy()),
+    ("strict", STRICT),
+]
+PRESET_IDS = ["full", "own_network", "masked", "strict"]
+
+
+def letter(
+    text: str, persons: Sequence[KnownPerson], known: Sequence[KnownPerson] | None = None
+) -> Letter:
+    """A letter of a workspace with `persons` to choose from; `known`: whom the masker
+    knows, when that differs."""
+    people, labels = aliased([(p.person_id, p.display_name, p.variants) for p in persons], LABELS)
+    dictionary = KnownEntities(persons=tuple(persons if known is None else known))
+    return Letter(ExtractionRequest(text, people, labels), dictionary)
+
+
+def test_full_sends_only_the_persons_the_letter_names() -> None:
+    out = prepare(letter("Geachte Jo Smit, ...", persons=[JO, SAM]), "full", FULL, ALL)
+
+    assert [c.name for c in out.request.persons] == ["Jo Smit"]
+    assert "Sam Bakker" not in user_message(out.request)
+    assert "Geachte Jo Smit" in out.request.text  # the text itself stays whole
+    assert (out.masked_counts(), out.blocked) == ({"bsn": 0}, False)
+
+
+def test_the_own_network_gets_every_person() -> None:
+    out = prepare(letter("Geachte Jo Smit, ...", persons=[JO, SAM]), "full", OWN_NETWORK, ALL)
+
+    assert [c.name for c in out.request.persons] == ["Jo Smit", "Sam Bakker"]
+
+
+def test_only_full_sends_no_more_than_the_named_persons() -> None:
+    assert mask_policy("full", PRIVACY_CATEGORIES).named_persons_only
+    assert not MaskPolicy.bsn_only().named_persons_only
+    # For the rest they are the same: only the BSN is masked, the labels as chosen.
+    assert replace(FULL, named_persons_only=False) == MaskPolicy.bsn_only()
+    assert not mask_policy("full", PRIVACY_CATEGORIES, label_names=False).label_names
+
+
+def test_a_person_who_is_left_out_leaves_the_aliases_as_they_were() -> None:
+    out = prepare(letter("Geachte Sam Bakker, ...", persons=[JO, SAM]), "full", FULL, ALL)
+
+    assert [(c.alias, c.target_id) for c in out.request.persons] == [("P2", SAM.person_id)]
+
+
+@pytest.mark.parametrize(
+    "text", ["Beste J. Smit, ...", "T.a.v. mevrouw Smit", "Beste Jo,", "SMIT, J.", "Jo Sm-\nit"]
+)
+def test_a_name_variant_counts_as_named(text: str) -> None:
+    out = prepare(letter(text, persons=[JO, SAM]), "full", FULL, ALL)
+
+    assert [c.name for c in out.request.persons] == ["Jo Smit"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Geachte Jo Smit, ...",
+        "Beste J. Smit en Sam,",
+        "Aan de bewoners",
+        "Familie Smit",  # Jo and Kim: nobody can say which of the two
+        "De smit belt om 8 uur",
+    ],
+)
+def test_full_recognises_whom_masked_recognises(text: str) -> None:
+    persons = [JO, SAM, KnownPerson(uuid.UUID(int=103), "Kim Smit")]
+    full = prepare(letter(text, persons), "full", FULL, ALL)
+    masked = prepare(letter(text, persons), "masked", MaskPolicy(), ALL)
+
+    assert [c.alias for c in full.request.persons] == [c.alias for c in masked.request.persons]
+    assert full.request.text == text
+
+
+@pytest.mark.parametrize(("preset", "policy"), EVERY_PRESET, ids=PRESET_IDS)
+def test_with_persons_off_no_list_goes_along(preset: str, policy: MaskPolicy) -> None:
+    out = prepare(letter("Geachte Jo Smit, ...", persons=[JO]), preset, policy, ALL - {"persons"})
+
+    assert out.request.persons == ()
+    assert "Personen (op naam van)" not in user_message(out.request)
+    assert out.request.tasks == ALL - {"persons"}
+    assert out.tasks == ALL - {"persons"}
+
+
+@pytest.mark.parametrize(("preset", "policy"), EVERY_PRESET, ids=PRESET_IDS)
+@pytest.mark.parametrize("task", ["summary", "actions", "payment"])
+def test_another_task_off_changes_only_what_is_asked(
+    preset: str, policy: MaskPolicy, task: str
+) -> None:
+    whole = prepare(letter("Geachte Jo Smit, ...", persons=[JO]), preset, policy, ALL)
+    less = prepare(letter("Geachte Jo Smit, ...", persons=[JO]), preset, policy, ALL - {task})
+
+    assert whole.request.persons
+    assert less.request == replace(whole.request, tasks=ALL - {task})
+
+
+@pytest.mark.parametrize("tasks", [ALL, ALL - {"persons"}])
+def test_a_person_the_masker_does_not_know_stops_the_letter_also_with_persons_off(
+    tasks: frozenset[str],
+) -> None:
+    out = prepare(
+        letter("Geachte Jo Smit, ...", persons=[JO], known=[]), "masked", MaskPolicy(), tasks
+    )
+
+    assert out.blocked
+    assert out.found_counts()["names"] == 1
+
+
+def test_strict_sends_labels_only_when_they_are_on() -> None:
+    on = prepare(letter("Beste Jo Smit,", persons=[JO]), "strict", STRICT, ALL)
+    off = prepare(
+        letter("Beste Jo Smit,", persons=[JO]), "strict", replace(STRICT, label_names=False), ALL
+    )
+
+    # Not "Post Smit": it holds a name.
+    assert [c.name for c in on.request.labels] == ["Auto"]
+    assert not on.blocked
+    assert off.request.labels == ()
+    assert "Labels:" not in user_message(off.request)
+
+
+@pytest.mark.parametrize("label_names", [True, False])
+def test_a_stored_strict_sends_no_labels_whatever_is_stored(label_names: bool) -> None:
+    policy = mask_policy("strict", PRIVACY_CATEGORIES, label_names=label_names)
+
+    assert (policy.strict, policy.label_names) == (True, False)
+    out = prepare(letter("Beste Jo Smit,", persons=[JO]), "strict", policy, ALL)
+    assert out.request.labels == ()

@@ -39,11 +39,11 @@ class Preset(StrEnum):
     does that too, and tells the story differently: a person with a known role becomes
     that role (`[ONTVANGER]`, `[PARTNER_1]`), a sender the workspace knows becomes
     `[AFZENDER]`, a name after a title ("dhr.", "mevrouw") is masked even when nobody
-    knows it, and no label names go along.
+    knows it.
 
     The workspace presets `full` and `local_only` need no masker: `full` is
-    `MaskPolicy.bsn_only()` (the BSN mask every text already gets) and `local_only`
-    never calls an external service.
+    `MaskPolicy.bsn_only()` (the BSN mask every text already gets) with
+    `named_persons_only`, and `local_only` never calls an external service.
     """
 
     MASKED = "masked"
@@ -56,12 +56,16 @@ class MaskPolicy:
 
     preset: Preset = Preset.MASKED
     categories: frozenset[Category] = ALL_CATEGORIES
-    # Whether the label names go along (never under `strict`).
+    # Whether the label names go along.
     label_names: bool = True
+    # With names not masked: whether only the persons the letter names go along (`full`), or
+    # every person (a service on the own network).
+    named_persons_only: bool = False
 
     @classmethod
     def bsn_only(cls) -> "MaskPolicy":
-        """The `full` preset: every category off, so only the BSN is masked."""
+        """Every category off, so only the BSN is masked: the own network, and the base of
+        the `full` preset (`settings_service.mask_policy`)."""
         return cls(Preset.MASKED, frozenset())
 
     @property

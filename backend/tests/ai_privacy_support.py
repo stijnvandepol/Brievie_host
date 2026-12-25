@@ -38,6 +38,20 @@ def choose_privacy(
 
 def send_whole_text(workspace: Workspace) -> None:
     """An external service that reads the whole BSN-masked text (`full`): for tests about
-    something else than masking that pick persons by name."""
+    something else than masking that pick persons by name. Only the persons the letter names
+    go along; `own_network` sends them all."""
     external_with_consent(workspace)
     choose_privacy(workspace, "full")
+
+
+def own_network(workspace: Workspace) -> None:
+    """A service on the own network: it reads the whole BSN-masked text and gets every
+    person, also one the letter does not name. The test's provider must be named `local`."""
+    with workspace_context(workspace.id, actor=SYSTEM):
+        settings_service.configure(
+            workspace_id=workspace.id,
+            mode="local",
+            base_url="http://ollama:11434/v1",
+            model="qwen",
+            api_key=None,
+        )

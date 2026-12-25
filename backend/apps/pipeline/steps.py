@@ -27,7 +27,7 @@ from apps.people.matching import PRESELECT_FROM, PersonNames, match_addressees
 from apps.people.models import Person
 from apps.pipeline import plain_reading, send_log
 from apps.pipeline.autopilot import apply_open_proposals, decide_confirmation
-from apps.pipeline.choices import ExtractionRequest, aliased
+from apps.pipeline.choices import AI_TASKS, ExtractionRequest, aliased
 from apps.pipeline.errors import PermanentError
 from apps.pipeline.exclusions import exclusion
 from apps.pipeline.models import AIRequestLog
@@ -420,7 +420,7 @@ def _prepare_guarded(letter: Letter, sending: SendState) -> Outgoing | None:
     """The request under the privacy in force, or None when masking or the guard failed:
     then nothing is sent (fail closed)."""
     try:
-        return prepare(letter, sending.preset, sending.policy)
+        return prepare(letter, sending.preset, sending.policy, frozenset(AI_TASKS))
     except Exception as exc:  # noqa: BLE001 - nothing leaves when the masker fails
         # The type only: an exception message may quote the letter.
         logger.error("Unexpected %s while masking a letter for the AI", type(exc).__name__)

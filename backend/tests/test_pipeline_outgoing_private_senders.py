@@ -6,7 +6,7 @@ import uuid
 
 import pytest
 
-from apps.pipeline.choices import ExtractionRequest
+from apps.pipeline.choices import AI_TASKS, ExtractionRequest
 from apps.pipeline.masking import (
     ALL_CATEGORIES,
     Category,
@@ -19,6 +19,7 @@ from apps.pipeline.outgoing import Letter, prepare
 
 JO = KnownPerson(uuid.UUID(int=101), "Jo Jansen")
 STRICT = MaskPolicy(Preset.STRICT, ALL_CATEGORIES)
+ALL = frozenset(AI_TASKS)
 
 
 @pytest.mark.parametrize(
@@ -40,11 +41,12 @@ def test_counts_are_those_of_the_letter_without_the_private_letter(
     sender: str, text: str, policy: MaskPolicy
 ) -> None:
     request = ExtractionRequest(text=text)
-    without = prepare(Letter(request, KnownEntities(persons=(JO,))), "strict", policy)
+    without = prepare(Letter(request, KnownEntities(persons=(JO,))), "strict", policy, ALL)
     with_private = prepare(
         Letter(request, KnownEntities(persons=(JO,), uncounted_senders=(sender,))),
         "strict",
         policy,
+        ALL,
     )
 
     assert sender not in with_private.request.text
@@ -74,9 +76,9 @@ def test_a_private_sender_with_an_s_changes_neither_outcome_nor_counts(
     sender: str, text: str, policy: MaskPolicy
 ) -> None:
     request = ExtractionRequest(text=text)
-    without = prepare(Letter(request, KnownEntities()), "strict", policy)
+    without = prepare(Letter(request, KnownEntities()), "strict", policy, ALL)
     with_private = prepare(
-        Letter(request, KnownEntities(uncounted_senders=(sender,))), "strict", policy
+        Letter(request, KnownEntities(uncounted_senders=(sender,))), "strict", policy, ALL
     )
 
     assert "[AFZENDER]" in with_private.request.text
@@ -90,7 +92,7 @@ def test_a_private_sender_with_an_s_changes_neither_outcome_nor_counts(
 def test_a_shared_sender_with_an_s_is_masked_and_sent(sender: str, text: str) -> None:
     request = ExtractionRequest(text=text)
 
-    shared = prepare(Letter(request, KnownEntities(sender_names=(sender,))), "strict", STRICT)
+    shared = prepare(Letter(request, KnownEntities(sender_names=(sender,))), "strict", STRICT, ALL)
 
     assert not shared.blocked
     assert shared.request.text.startswith("[AFZENDER]")
@@ -113,7 +115,7 @@ def test_a_stop_only_a_private_sender_causes_shows_no_counts(
     request = ExtractionRequest(text="Uw dossier bij Schuldhulp Rond.")
     known = KnownEntities(uncounted_senders=("Schuldhulp Rond",))
 
-    stopped = prepare(Letter(request, known), "strict", STRICT)
+    stopped = prepare(Letter(request, known), "strict", STRICT, ALL)
 
     assert stopped.blocked
     assert stopped.found_counts() == {}

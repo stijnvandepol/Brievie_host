@@ -22,7 +22,7 @@ from apps.documents.models import Document
 from apps.documents.services import get_document
 from apps.people.matching import PersonNames
 from apps.pipeline import settings_service
-from apps.pipeline.choices import ExtractionRequest, aliased
+from apps.pipeline.choices import AI_TASKS, ExtractionRequest, aliased
 from apps.pipeline.exclusions import exclusion
 from apps.pipeline.masking import MaskPolicy
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
@@ -103,7 +103,7 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     senders = known_senders(workspace_id, membership.user_id, today=today)
     known = known_entities(text, every_person(), senders)
     letter = Letter(_request(text, persons, workspace_id), known)
-    outgoing = prepare(letter, preset, policy)
+    outgoing = prepare(letter, preset, policy, frozenset(AI_TASKS))
     return RequestPreview(mode=mode, preset=preset, kept=_blocked(outgoing), outgoing=outgoing)
 
 
@@ -166,7 +166,8 @@ def sample_preview(
         dictionary = [SAMPLE_PERSON, *dictionary]
     known = known_entities(text, dictionary, (SAMPLE_SENDER,))
     letter = Letter(_request(text, persons, workspace_id), known)
-    outgoing = prepare(letter, preset, mask_policy(preset, chosen, label_names=label_names))
+    chosen_policy = mask_policy(preset, chosen, label_names=label_names)
+    outgoing = prepare(letter, preset, chosen_policy, frozenset(AI_TASKS))
     return RequestPreview(
         mode=AISettings.Mode.EXTERNAL, preset=preset, kept=_blocked(outgoing), outgoing=outgoing
     )

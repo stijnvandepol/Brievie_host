@@ -72,6 +72,14 @@ def _sanne(workspace: Workspace) -> Person:
         )
 
 
+def _not_named(workspace: Workspace) -> str:
+    """A person of the workspace whom `LETTER` does not name."""
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return Person.objects.create(
+            workspace=workspace, display_name="Bram Oosterling"
+        ).display_name
+
+
 def _admin_id(workspace: Workspace) -> object:
     with workspace_context(workspace.id, actor=SYSTEM):
         return Membership.objects.get(workspace=workspace, role=Membership.Role.ADMIN).user_id
@@ -231,12 +239,16 @@ def test_full_sends_the_whole_text_with_only_the_bsn_masked(ws_a: Workspace) -> 
     external_with_consent(ws_a)
     choose_privacy(ws_a, "full")
     _sanne(ws_a)
+    other = _not_named(ws_a)
     document = _letter(ws_a)
     provider = FakeProvider(_quiet)
 
     run(ws_a, document, provider)
 
     sent = _sent(provider)
+    [request] = provider.requests
+    assert [choice.name for choice in request.persons] == ["Sanne Verbeek"]
+    assert other not in sent
     assert "S. Verbeek" in sent
     assert "030-2345678" in sent
     assert BSN not in sent
@@ -271,6 +283,7 @@ def test_local_reads_the_whole_text_whatever_preset_is_stored(ws_a: Workspace) -
             api_key=None,
         )
     _sanne(ws_a)
+    other = _not_named(ws_a)
     document = _letter(ws_a)
     provider = FakeProvider(_quiet)
     provider.name = "local"
@@ -278,6 +291,9 @@ def test_local_reads_the_whole_text_whatever_preset_is_stored(ws_a: Workspace) -
     run(ws_a, document, provider)
 
     assert "S. Verbeek" in _sent(provider)
+    # The own network gets every person, also one the letter does not name.
+    [request] = provider.requests
+    assert {"Sanne Verbeek", other} <= {choice.name for choice in request.persons}
     with workspace_context(ws_a.id, actor=SYSTEM):
         assert settings_service.privacy(ws_a.id).preset == "strict"
 

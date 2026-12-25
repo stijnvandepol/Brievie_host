@@ -31,10 +31,11 @@ How the workspace presets map onto this package:
 =============  =====================================================================
 Preset         Here
 =============  =====================================================================
-``full``       ``MaskPolicy.bsn_only()``: only the BSN, as every text already gets.
+``full``       ``MaskPolicy.bsn_only()`` with ``named_persons_only``: only the BSN, as
+               every text already gets, and only the persons the letter names.
 ``masked``     ``MaskPolicy(Preset.MASKED, categories)``.
 ``strict``     ``MaskPolicy(Preset.STRICT, categories)``: roles, ``[AFZENDER]``, names
-               after a title, no labels, the person list without names.
+               after a title, the person list without names.
 ``local_only`` Not here: nothing goes to an external service.
 =============  =====================================================================
 """

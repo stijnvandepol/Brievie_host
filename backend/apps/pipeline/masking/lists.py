@@ -4,13 +4,14 @@ sends them.
 Persons: with names masked, a person found in the letter goes as their tag
 (`P1 = [PERSOON_1]`, under `strict` `P1 = [ONTVANGER]`), so the AI can still say on whose
 name the letter is; a person the letter does not name is left out (the AI could not
-quote them anyway). With names not masked the list goes as it is. The aliases (`P1`)
-stay as `choices.aliased` gave them, so the answer maps back unchanged.
+quote them anyway). With names not masked the list goes as it is; `outgoing.prepare`
+first leaves out whom the letter does not name under `named_persons_only`. The aliases
+(`P1`) stay as `choices.aliased` gave them, so the answer maps back unchanged.
 
-Labels: `strict` sends none, nor does a policy with `label_names` off (the AI makes no
-label picks; rules still do). `masked` sends them, except a label whose name holds
-something the guard (`guard.guard_scan`) would stop (a person's name, an IBAN), so the
-guard does not block the letter on the list.
+Labels: a policy with `label_names` off sends none (the AI makes no label picks; rules
+still do). Else they go, except a label whose name holds something the guard
+(`guard.guard_scan`) would stop (a person's name, an IBAN, under `strict` a known sender),
+so the guard does not block the letter on the list.
 """
 
 from collections.abc import Sequence
@@ -36,8 +37,8 @@ def mask_people_list(
 def mask_label_list(
     labels: Sequence[Choice], known: KnownEntities, policy: MaskPolicy
 ) -> tuple[Choice, ...]:
-    """The label list to send: none under `strict` or with label names off, else those the
-    guard lets through."""
-    if policy.strict or not policy.label_names:
+    """The label list to send: none with label names off, else those the guard lets
+    through."""
+    if not policy.label_names:
         return ()
     return tuple(label for label in labels if guard_scan(label.name, known, policy).total == 0)

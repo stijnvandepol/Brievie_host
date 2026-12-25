@@ -4,6 +4,7 @@ each preset sends."""
 import itertools
 import re
 import uuid
+from dataclasses import replace
 
 import pytest
 
@@ -223,12 +224,24 @@ def test_with_names_not_masked_the_person_list_goes_as_it_is(preset: Preset) -> 
     assert mask_people_list(PERSONS, result, policy) == PERSONS
 
 
-def test_strict_sends_no_labels() -> None:
-    assert mask_label_list(LABELS, KNOWN, STRICT) == ()
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+def test_with_label_names_off_no_labels_go(policy: MaskPolicy) -> None:
+    assert mask_label_list(LABELS, KNOWN, replace(policy, label_names=False)) == ()
 
 
-def test_masked_leaves_out_a_label_the_guard_would_stop() -> None:
-    assert mask_label_list(LABELS, KNOWN, MASKED) == (LABELS[0], LABELS[3])
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+def test_a_label_the_guard_would_stop_is_left_out(policy: MaskPolicy) -> None:
+    assert mask_label_list(LABELS, KNOWN, policy) == (LABELS[0], LABELS[3])
+
+
+def test_strict_also_leaves_out_a_label_with_a_known_sender() -> None:
+    labels = (
+        Choice("L1", uuid.uuid4(), "Stroomlijn Energie"),
+        Choice("L2", uuid.uuid4(), "Zorg"),
+    )
+
+    assert mask_label_list(labels, KNOWN, STRICT) == (labels[1],)
+    assert mask_label_list(labels, KNOWN, MASKED) == labels
 
 
 def test_a_label_with_a_given_name_or_a_split_number_is_left_out() -> None:

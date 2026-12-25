@@ -608,17 +608,19 @@ def _outdated(preset: str, categories: Iterable[str], version: int) -> bool:
 
 
 def mask_policy(preset: str, categories: Iterable[str], *, label_names: bool = True) -> MaskPolicy:
-    """The masker's policy for a stored preset; `full` masks the BSN only. An unknown
-    preset counts as `masked` (fail closed)."""
+    """The masker's policy for a stored preset. `full` masks the BSN only and sends only the
+    persons the letter names. `strict` sends no label names, whatever is stored: no notice
+    says yet that it can. An unknown preset counts as `masked` (fail closed)."""
     if preset == AISettings.Privacy.FULL:
-        return replace(MaskPolicy.bsn_only(), label_names=label_names)
+        return replace(MaskPolicy.bsn_only(), label_names=label_names, named_persons_only=True)
     # Names are always masked under `masked` and `strict`: without them the letter goes as
     # `full` would send it, which needs its own agreement (`configure_privacy` refuses it).
     chosen = frozenset(
         Category(name) for name in (*categories, "names") if name in PRIVACY_CATEGORIES
     )
-    kind = MaskPreset.STRICT if preset == AISettings.Privacy.STRICT else MaskPreset.MASKED
-    return MaskPolicy(kind, chosen, label_names)
+    if preset == AISettings.Privacy.STRICT:
+        return MaskPolicy(MaskPreset.STRICT, chosen, label_names=False)
+    return MaskPolicy(MaskPreset.MASKED, chosen, label_names)
 
 
 def _privacy_of(row: AISettings | None) -> Privacy:
