@@ -23,6 +23,7 @@ from apps.workspaces.models import Membership, Workspace
 from tests.ai_privacy_support import (
     agree_to_privacy,
     choose_privacy,
+    everything_stored,
     external_with_consent,
     own_network,
 )
@@ -510,12 +511,13 @@ def test_a_yes_that_names_no_notice_stores_nothing(ws_a: Workspace, consented: b
         with workspace_context(ws_a.id, actor=SYSTEM):
             AISettings.objects.update(consented_base_url="")
     client = _client(admin_of(ws_a))
+    before = everything_stored(ws_a)
 
     refused = _put(client, ws_a, {"preset": "full", "acknowledged": True})
 
     assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
     assert _settings(ws_a).privacy_preset == "masked"
-    assert _audit(ws_a) == []
+    assert everything_stored(ws_a) == before
     less: dict[str, object] = {"preset": "strict", "acknowledged": True}
     assert _put(client, ws_a, less).status_code == 200
 
@@ -1159,6 +1161,9 @@ def test_the_sample_follows_the_stored_tasks(ws_a: Workspace) -> None:
     _first_person(ws_a)
     client = _client(admin_of(ws_a))
     assert _sample(client, ws_a, {"preset": "full"}).json()["persons"]
+    # The page shows the switch before it is saved, off as well as on.
+    assert _sample(client, ws_a, {"preset": "full", "persons": False}).json()["persons"] == []
+    assert "persons" in _settings(ws_a).tasks
     with workspace_context(ws_a.id, actor=SYSTEM):
         settings_service.configure_tasks(
             workspace_id=ws_a.id,
@@ -1168,7 +1173,6 @@ def test_the_sample_follows_the_stored_tasks(ws_a: Workspace) -> None:
         )
 
     assert _sample(client, ws_a, {"preset": "full"}).json()["persons"] == []
-    # The page shows the switch before it is saved.
     assert _sample(client, ws_a, {"preset": "full", "persons": True}).json()["persons"]
     assert "persons" not in _settings(ws_a).tasks
 

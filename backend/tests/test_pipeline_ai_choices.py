@@ -33,6 +33,7 @@ from apps.workspaces.models import Membership, Workspace
 from tests.ai_privacy_support import (
     agree_to_choices,
     choose_privacy,
+    everything_stored,
     external_with_consent,
     own_network,
 )
@@ -510,13 +511,14 @@ def test_a_yes_that_names_no_notice_stores_nothing(ws_a: Workspace) -> None:
     external_with_consent(ws_a)
     _switch(ws_a, "persons", False)
     client = _client(admin_of(ws_a))
+    before = everything_stored(ws_a)
 
     refused = _put(client, ws_a, {"persons": True, "summary": False, "acknowledged": True})
 
     assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
     assert "persons" not in _settings(ws_a).tasks
     assert "summary" in _settings(ws_a).tasks
-    assert _agreements(ws_a) == []
+    assert everything_stored(ws_a) == before
     # A switch that needs no yes is saved without one.
     assert _put(client, ws_a, {"summary": False, "acknowledged": True}).status_code == 200
 

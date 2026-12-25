@@ -5,14 +5,26 @@ from typing import TYPE_CHECKING
 
 from django.test import Client
 
+from apps.audit.models import WorkspaceAuditEvent
 from apps.pipeline import settings_service
-from apps.pipeline.models import PRIVACY_CATEGORIES
+from apps.pipeline.models import PRIVACY_CATEGORIES, AIConsentEvent, AISettings
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 from tests.helpers import post_json
 
 if TYPE_CHECKING:
     from tests.helpers import Response
+
+
+def everything_stored(workspace: Workspace) -> list[dict[str, object]]:
+    """The whole settings row, every audit row and every consent event, to see that a refused
+    change left nothing behind."""
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return [
+            *(dict(row) for row in AISettings.objects.values()),
+            *(dict(row) for row in WorkspaceAuditEvent.objects.order_by("id").values()),
+            *(dict(row) for row in AIConsentEvent.objects.order_by("id").values()),
+        ]
 
 
 def external_with_consent(workspace: Workspace) -> None:
