@@ -17,8 +17,8 @@ export const SEND_LOG_PAGE = 50;
 const dateTime = dateFormat({ dateStyle: "medium", timeStyle: "short" });
 
 /** What happened to the letter, in plain words; a later code shows as it comes. The own network
- * (`host` "local") may read a private letter: the server's `excluded_private` there means that
- * "Niet naar AI" or a label holds the letter back as well (see `keptText`). */
+ * (`host` "local") may read a private letter, so "privébrief" is not the reason there. Never say
+ * what is: an admin who may not open the letter reads this log too (PRIVACY). */
 export function outcomeLabel(outcome: string, host = ""): string {
   switch (outcome) {
     case "sent":
@@ -27,7 +27,7 @@ export function outcomeLabel(outcome: string, host = ""): string {
       return t`Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.`;
     case "excluded_private":
       return host === "local"
-        ? t`Niet verstuurd: Niet naar AI of label Nooit naar AI`
+        ? t`Niet verstuurd: deze brief mag niet naar de AI`
         : t`Niet verstuurd: privébrief`;
     case "excluded_flag":
       return t`Niet verstuurd: Niet naar AI`;

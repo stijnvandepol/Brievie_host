@@ -71,7 +71,7 @@ describe("the words of the send log", () => {
     expect(outcomeLabel("excluded_private")).toBe("Niet verstuurd: privébrief");
     // The own network reads private letters: there something else holds the letter back.
     expect(outcomeLabel("excluded_private", "local")).toBe(
-      "Niet verstuurd: Niet naar AI of label Nooit naar AI",
+      "Niet verstuurd: deze brief mag niet naar de AI",
     );
     expect(outcomeLabel("excluded_flag")).toBe("Niet verstuurd: Niet naar AI");
     expect(outcomeLabel("excluded_label")).toBe("Niet verstuurd: label Nooit naar AI");
@@ -138,7 +138,7 @@ describe("4. Wat is er verstuurd?", () => {
     expect(local?.[1]).toHaveTextContent("Eigen netwerk");
     expect(local?.[3]).toHaveTextContent("Zonder codes, behalve een BSN");
     expect(local?.[4]).toHaveTextContent("Niet verstuurd: label Nooit naar AI");
-    expect(localKept?.[4]).toHaveTextContent("Niet verstuurd: Niet naar AI of label Nooit naar AI");
+    expect(localKept?.[4]).toHaveTextContent("Niet verstuurd: deze brief mag niet naar de AI");
     expect(blocked?.[3]).toHaveTextContent("Gemaskeerd");
     expect(blocked?.[5]).toHaveTextContent("Gevonden: namen 1");
     const top = rows[0] as HTMLElement;

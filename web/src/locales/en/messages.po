@@ -5407,16 +5407,16 @@ msgid "Niet verstuurd: de laatste controle vond persoonsgegevens"
 msgstr "Not sent: the last check found personal data"
 
 #: src/components/ai-send-log.tsx
+msgid "Niet verstuurd: deze brief mag niet naar de AI"
+msgstr "Not sent: this letter may not go to the AI"
+
+#: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: label Nooit naar AI"
 msgstr "Not sent: label Never sent to AI"
 
 #: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: Niet naar AI"
 msgstr "Not sent: letter set to Not sent to AI"
-
-#: src/components/ai-send-log.tsx
-msgid "Niet verstuurd: Niet naar AI of label Nooit naar AI"
-msgstr "Not sent: letter set to Not sent to AI, or label Never sent to AI"
 
 #: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: privébrief"
