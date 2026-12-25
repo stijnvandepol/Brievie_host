@@ -100,6 +100,9 @@ function PrivacyForm({
     setSaved(false);
   }
 
+  // The stand changed once more: what was said about the last change is over.
+  if (movedTo !== null && movedTo !== privacy.preset && !agreed.isPending) setMovedTo(null);
+
   const categories = switched(privacy.categories, edited.kinds ?? {});
   const labelNames = edited.labelNames ?? privacy.label_names ?? true;
   const changed =

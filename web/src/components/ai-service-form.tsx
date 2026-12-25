@@ -121,20 +121,20 @@ function standNow(preset: string): string {
 
 /**
  * Volledig that is still stored while the chosen service has no agreement: it can be lowered
- * here, before anybody agrees to it. That sends less, so the server asks nothing.
+ * here, before anybody agrees to it. That sends less, so the server asks nothing. `inUse`:
+ * another service reads letters now, and the stand is of the workspace, so it changes too.
  */
-function FullStand({ workspaceId }: { workspaceId: string }) {
+function FullStand({ workspaceId, inUse }: { workspaceId: string; inUse: boolean }) {
   const queryClient = useQueryClient();
   const privacy = useQuery(aiPrivacyQuery(workspaceId));
   const place = useRef<HTMLDivElement>(null);
   const [lowered, setLowered] = useState(false);
-  const lower = useAgreedSave(workspaceId, {
-    onSaved: () => {
-      setLowered(true);
-      // The button goes with its warning.
-      place.current?.focus();
-    },
-  });
+  function showResult() {
+    setLowered(true);
+    // The button goes with its warning.
+    place.current?.focus();
+  }
+  const lower = useAgreedSave(workspaceId, { onSaved: showResult, onNothing: showResult });
   const full = privacy.data?.preset === "full";
   // Pending too: the place must stay while the warning makes way for the result.
   if (!full && !lowered && !lower.isPending && !lower.error) return null;
@@ -143,13 +143,16 @@ function FullStand({ workspaceId }: { workspaceId: string }) {
       {full ? (
         <MessageBar intent="warning">
           <p>{t`Volledig staat nog ingesteld: namen en gegevens gaan gewoon mee.`}</p>
+          {inUse ? <p>{t`Dit geldt meteen, ook voor de dienst die je nu gebruikt.`}</p> : null}
           <Button
             className="button secondary"
             isPending={lower.isPending}
             onPress={() => {
               lower.reset();
               lower.start(async () => {
-                const { categories } = await readAiPrivacy(queryClient, workspaceId);
+                const { preset, categories } = await readAiPrivacy(queryClient, workspaceId);
+                // Somebody else lowered it already, perhaps further.
+                if (preset !== "full") return null;
                 return { privacy: { preset: "masked", categories: withNames(categories) } };
               }, "save");
             }}
@@ -461,7 +464,9 @@ export function AiServiceForm({
           </>
         ) : null}
 
-        {mode === "external" && !agreedTo ? <FullStand workspaceId={workspaceId} /> : null}
+        {mode === "external" && !agreedTo ? (
+          <FullStand workspaceId={workspaceId} inUse={whereOf(status) === "external"} />
+        ) : null}
 
         {mode === "external" ? (
           <MessageBar intent="info">

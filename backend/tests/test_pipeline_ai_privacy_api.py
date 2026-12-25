@@ -1163,8 +1163,9 @@ def test_the_sample_follows_the_stored_tasks(ws_a: Workspace) -> None:
     assert _sample(client, ws_a, {"preset": "full"}).json()["persons"]
     # The page shows the switch before it is saved, off as well as on.
     assert _sample(client, ws_a, {"preset": "full", "persons": False}).json()["persons"] == []
-    assert "persons" in _settings(ws_a).tasks
     with workspace_context(ws_a.id, actor=SYSTEM):
+        # Nothing was stored yet: the sample itself makes no row.
+        assert not AISettings.objects.exists()
         settings_service.configure_tasks(
             workspace_id=ws_a.id,
             changes={"persons": False},

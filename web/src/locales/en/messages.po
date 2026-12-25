@@ -2587,6 +2587,10 @@ msgstr "This document is still being read."
 msgid "Dit gaat ook mee zodra er akkoord is voor de AI-dienst zelf:"
 msgstr "This also goes along once there is an agreement for the AI service itself:"
 
+#: src/components/ai-service-form.tsx
+msgid "Dit geldt meteen, ook voor de dienst die je nu gebruikt."
+msgstr "This applies right away, also to the service you use now."
+
 #: src/components/ai-outgoing.tsx
 msgid "Dit is een eigen document. Een AI leest eigen documenten niet."
 msgstr "This is an own document. An AI does not read own documents."

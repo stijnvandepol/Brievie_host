@@ -32,7 +32,8 @@ export type Question = {
 /** The refusals that mean: this needs a yes to what `ask` shows. */
 const NEEDS_YES = new Set(["ai_privacy_ack_required", "ai_consent_required"]);
 
-/** Makes the change just before it is used, from what the server has then. Null: what the
+/** Makes the change just before it is used, from what the server has then, and again after a
+ * refusal; a yes sends exactly the change that was asked about. Null: what the
  * administrator chose has no meaning any more, so nothing is saved. */
 type Make<Change> = () => Promise<Change | null>;
 
@@ -116,11 +117,9 @@ export function useAgreement<Change>({
           refused = error;
           // Something is not as this page shows it; the question may be cancelled too.
           await refreshAi(queryClient, workspaceId);
-          if (start === "reread") {
-            // It agrees to what is stored, so to what is stored by now.
-            change = await make();
-            if (change === null) return nothing();
-          }
+          // Made again from what is stored by now, or it could undo somebody else's choice.
+          change = await make();
+          if (change === null) return nothing();
           const question = await ask(change);
           if (question.preview.needs_consent) {
             // A refused yes: what was agreed to is not what would be stored now.

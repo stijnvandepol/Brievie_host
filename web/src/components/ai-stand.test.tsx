@@ -683,6 +683,23 @@ describe("a notice that changed", () => {
     await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
   });
 
+  it("gives the focus back to the button when the new notice is cancelled", async () => {
+    const state = aiPageServer({
+      privacy: { preset: "full", in_force: "masked", notice_outdated: true },
+    });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const button = await screen.findByRole("button", { name: "Nieuwe uitleg lezen" });
+    await user.click(button);
+    await screen.findByRole("alertdialog", { name: "Nieuwe uitleg over wat er meegaat" });
+    // jsdom leaves the focus on a button that becomes disabled and a browser does not, so the
+    // focus alone cannot prove that the button is only pending: this does.
+    expect(button).not.toHaveAttribute("disabled");
+    await user.click(screen.getByRole("button", { name: "Annuleren" }));
+    await waitFor(() => expect(button).toHaveFocus());
+    expect(state.puts).toEqual([]);
+  });
+
   it("does not put an older choice back when the yes came too late", async () => {
     const state = aiPageServer({
       privacy: { preset: "full", in_force: "masked", notice_outdated: true },

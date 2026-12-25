@@ -22,6 +22,8 @@ const MISTRAL = "https://api.mistral.ai/v1";
 const FINGERPRINT = "f".repeat(64);
 const NOTICE = "Je zet AI aan voor werkruimte Thuis. Lees dit eerst.\n\n- De tekst van elke brief.";
 
+const IN_USE = "Dit geldt meteen, ook voor de dienst die je nu gebruikt.";
+
 const suppliers = [
   {
     key: "mistral",
@@ -472,6 +474,7 @@ describe("the form in Waar", () => {
     await user.click(await screen.findByRole("radio", { name: /Een AI-dienst op internet/ }));
     const warning = "Volledig staat nog ingesteld: namen en gegevens gaan gewoon mee.";
     expect(await screen.findByText(warning)).toBeVisible();
+    expect(screen.queryByText(IN_USE)).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Zet op Gemaskeerd" }));
     const done = await screen.findByText("De stand is nu Gemaskeerd.");
     expect(screen.queryByText(warning)).not.toBeInTheDocument();
@@ -513,6 +516,23 @@ describe("the form in Waar", () => {
     // Another service has no agreement yet.
     await user.click(screen.getByRole("radio", { name: /OpenAI/ }));
     expect(await screen.findByText(/^Volledig staat nog ingesteld/)).toBeVisible();
+    // Lowering it changes what goes to Mistral as well.
+    expect(screen.getByText(IN_USE)).toBeVisible();
+  });
+
+  it("does not raise a stand that somebody else lowered further", async () => {
+    const state = aiPageServer({
+      status: { mode: "off" },
+      privacy: { preset: "full", in_force: "full" },
+    });
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("radio", { name: /Een AI-dienst op internet/ }));
+    const button = await screen.findByRole("button", { name: "Zet op Gemaskeerd" });
+    state.privacy = { ...state.privacy, preset: "strict", in_force: "strict" };
+    await user.click(button);
+    expect(await screen.findByText("De stand is nu Streng.")).toBeVisible();
+    expect(state.puts).toEqual([]);
   });
 
   it.each([

@@ -410,7 +410,7 @@ describe("what becomes a code", () => {
   it("saves nothing when another admin chose another stand, and says so", async () => {
     const state = privacyServer("external");
     const user = userEvent.setup();
-    renderApp(path);
+    const { queryClient } = renderApp(path);
     await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
     // Meanwhile another admin chose Streng.
     state.current = { ...state.current, preset: "strict", in_force: "strict" };
@@ -420,8 +420,67 @@ describe("what becomes a code", () => {
     ).toBeVisible();
     expect(state.puts).toEqual([]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
+    // Until everything is read again the button is only pending.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled(),
+    );
     expect(screen.getByRole("radio", { name: "Streng" })).toBeChecked();
+
+    // Another stand and back: the old message does not return.
+    for (const [preset, name] of [
+      ["masked", "Gemaskeerd Aanbevolen"],
+      ["strict", "Streng"],
+    ] as const) {
+      state.current = { ...state.current, preset, in_force: preset };
+      await queryClient.invalidateQueries({ queryKey: ["workspaces", workspace.id, "ai"] });
+      await waitFor(() => expect(screen.getByRole("radio", { name })).toBeChecked());
+      expect(screen.queryByText(/^Iemand anders koos intussen/)).not.toBeInTheDocument();
+    }
+  });
+
+  it("does not put a refused save over the stand another admin just chose", async () => {
+    const state = privacyServer("external");
+    state.asks.always = true;
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Nummers" }));
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    const late: Body[] = [];
+    server.use(
+      http.put(
+        `${base}/ai/privacy`,
+        async ({ request }) => {
+          late.push((await request.json()) as Body);
+          // Meanwhile another admin chose Volledig, so this yes is for an older notice.
+          state.current = { ...state.current, preset: "full", in_force: "full" };
+          return HttpResponse.json(errorBody("ai_consent_required", "Lees eerst wat er gaat."), {
+            status: 409,
+          });
+        },
+        { once: true },
+      ),
+    );
+    // From here on the server would take Gemaskeerd without a yes.
+    state.asks.always = false;
+    await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Akkoord" }));
+
+    expect(
+      await screen.findByText(/^Iemand anders koos intussen een andere stand\./),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    // The yes was for exactly what was asked, and nothing followed it.
+    expect(late).toEqual([
+      {
+        preset: "masked",
+        categories: ["names", "addresses", "contact"],
+        acknowledged: true,
+        consent_fingerprint: FINGERPRINT,
+      },
+    ]);
+    expect(state.puts).toHaveLength(1);
+    expect(state.current.preset).toBe("full");
   });
 
   it("changes only the kind that was switched, whatever else changed meanwhile", async () => {
