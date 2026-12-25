@@ -55,6 +55,9 @@ function request(extra: Partial<Request> = {}): Request {
 /** Streng: the server gives no counts, and the standard choice shares nothing. */
 const strict = { preset: "strict", masked_counts: {} };
 
+/** Said of every letter under Streng, so it tells nothing about one sender. */
+const UNKNOWN = "Een afzender die Brievie toen nog niet kende, kon leesbaar meegaan.";
+
 /** Volledig: only the BSN is counted, and everything is shared. */
 const full = {
   preset: "full",
@@ -88,8 +91,15 @@ describe("one request in words", () => {
 
   it("gives no number under Streng", () => {
     expect(requestText(request(strict))).toBe(
-      `${sent}, Streng. Wat Brievie herkende aan namen, adressen en nummers, was een code.`,
+      `${sent}, Streng. Wat Brievie herkende aan namen, adressen en nummers, was een code. ${UNKNOWN}`,
     );
+  });
+
+  it("says of an unknown sender only what Streng cannot do, and only for the internet", () => {
+    expect(requestText(request({ ...strict, outcome: "failed" }))).toContain(UNKNOWN);
+    expect(requestText(request({ ...strict, host: "local" }))).not.toContain(UNKNOWN);
+    expect(requestText(request())).not.toContain(UNKNOWN);
+    expect(requestText(request(full))).not.toContain(UNKNOWN);
   });
 
   it.each([
@@ -107,7 +117,7 @@ describe("one request in words", () => {
     ],
   ])("does not call %o a code under Streng when it was readable", (shared, codes, readable) => {
     expect(requestText(request({ ...strict, shared }))).toBe(
-      `${sent}, Streng. Wat Brievie herkende aan ${codes}, was een code. Leesbaar mee kon gaan: ${readable}.`,
+      `${sent}, Streng. Wat Brievie herkende aan ${codes}, was een code. Leesbaar mee kon gaan: ${readable}. ${UNKNOWN}`,
     );
   });
 

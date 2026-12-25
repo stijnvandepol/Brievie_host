@@ -134,7 +134,7 @@ describe("4. Wat is er verstuurd?", () => {
     expect(blocked?.[3]).toHaveTextContent("Gemaskeerd");
     expect(blocked?.[5]).toHaveTextContent("Gevonden: namen 1");
     const top = rows[0] as HTMLElement;
-    const named = /^Brief bekijken \(gelezen op .*2026.*\)$/;
+    const named = /^Brief bekijken \(.*2026.*\)$/;
     const link = within(top).getByRole("link", { name: named });
     expect(link).toHaveAttribute("href", `/w/${workspace.id}/post/${letterId}`);
     expect(within(top).getByRole("rowheader")).toHaveTextContent(/2026/);
@@ -185,6 +185,10 @@ describe("4. Wat is er verstuurd?", () => {
     await openBlock(user, TITLE);
     expect(await screen.findByText("Er staat nog niets in het verzendlogboek.")).toBeVisible();
     expect(screen.getByText("Het logboek is leeg. Bewaard: 180 dagen")).toBeVisible();
+    // It also lists letters that were kept, and a letter can stand there more than twice.
+    expect(
+      screen.getByText(/^Elke keer dat Brievie een brief naar een AI stuurde of hem juist tegen/),
+    ).toHaveTextContent("Probeert Brievie het opnieuw, dan staat dezelfde brief er vaker.");
     expect(screen.queryByRole("button", { name: "Meer laden" })).not.toBeInTheDocument();
   });
 

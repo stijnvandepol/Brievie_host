@@ -10,6 +10,7 @@ import { useAgreedSave } from "./ai-agreement";
 import { type AiChange, isPreset, type Preset, waitingKinds, withNames } from "./ai-choice";
 import { presetName } from "./ai-outgoing";
 import { cloudModelWarning, serviceLabel, whereOf } from "./ai-status-line";
+import { ChangedNote } from "./changed-note";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Icon } from "./icons";
 import { ErrorAlert } from "./page";
@@ -19,10 +20,63 @@ type Status = components["schemas"]["AiStatusOut"];
 type Privacy = components["schemas"]["AiPrivacyOut"];
 type Choices = components["schemas"]["AiChoicesOut"];
 
-/** Whether something goes to an AI now that a pause would stop. */
+/** Whether a pause changes something: it stops what goes to an AI, and with a service nobody
+ * agreed to it lets Brievie read new letters without AI, which fail otherwise. */
 function canBePaused(status: Status): boolean {
   const where = whereOf(status);
-  return where === "external" || where === "local";
+  return where === "external" || where === "local" || where === "asleep";
+}
+
+/** Whether the stands mean something: they are about an AI service on the internet. */
+function hasStands(status: Status): boolean {
+  const where = whereOf(status);
+  return where === "external" || where === "asleep";
+}
+
+/** Whether two answers are about the same AI. The server names only the host of an address;
+ * `since` tells a new agreement, so also another address at that host. */
+function sameAi(one: Status, other: Status): boolean {
+  return (["mode", "supplier", "host", "since", "cloud_model"] as const).every(
+    (key) => (one[key] ?? null) === (other[key] ?? null),
+  );
+}
+
+/** What the pause does to letters, beside its button. */
+function pauseHint(status: Status): string {
+  if (whereOf(status) === "asleep") {
+    // Nothing is on its way to a service nobody agreed to.
+    return status.paused
+      ? t`Brieven die nu binnenkomen, leest Brievie zonder AI. Die brieven kan de AI ook later niet meer lezen.`
+      : t`Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. Die brieven kan de AI ook later niet meer lezen.`;
+  }
+  return status.paused
+    ? t`Brieven die nu binnenkomen, leest Brievie zonder AI. Die brieven kan de AI ook later niet meer lezen. Een brief die op dit moment gelezen wordt, kan nog weggaan.`
+    : t`Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. Die brieven kan de AI ook later niet meer lezen. Een brief die op dat moment gelezen wordt, kan nog weggaan.`;
+}
+
+/** What no stand holds back, and from when that counts. */
+function contentText(status: Status): string {
+  const asleep = whereOf(status) === "asleep";
+  if (status.paused) {
+    return asleep
+      ? t`Na de pauze en na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`
+      : t`Na de pauze leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`;
+  }
+  return asleep
+    ? t`Na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`
+    : t`Bij Streng, Gemaskeerd en Volledig leest de AI-dienst waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`;
+}
+
+/** What happens while nobody agreed to the service, and what to do about it. */
+function asleepText(status: Status, admin: boolean): string {
+  if (status.paused) {
+    return admin
+      ? t`Geef akkoord bij Waar. Tot dan gaat er niets naar de AI-dienst.`
+      : t`Tot een beheerder akkoord geeft, gaat er niets naar de AI-dienst.`;
+  }
+  return admin
+    ? t`Geef akkoord bij Waar. Tot dan gaat er niets naar de AI-dienst en krijgt een nieuwe brief de status Verwerken mislukt. Nu nog geen akkoord geven? Kies dan Pauze of Uit: Brievie leest nieuwe brieven dan zonder AI.`
+    : t`Tot een beheerder akkoord geeft, gaat er niets naar de AI-dienst en krijgt een nieuwe brief de status Verwerken mislukt.`;
 }
 
 /** The one sentence on top. Without `privacy` or `choices` (not known) it says nothing about
@@ -34,7 +88,9 @@ function standSentence(
 ): string {
   // Before anything else: during a pause nothing goes out, whatever is set or missing.
   if (status.paused) {
-    return t`Gepauzeerd: er gaat niets naar de AI. Je dienst, akkoord en keuzes blijven bewaard.`;
+    return whereOf(status) === "asleep"
+      ? t`Gepauzeerd: er gaat niets naar de AI. Je dienst en keuzes blijven bewaard.`
+      : t`Gepauzeerd: er gaat niets naar de AI. Je dienst, akkoord en keuzes blijven bewaard.`;
   }
   switch (whereOf(status)) {
     case "off":
@@ -220,13 +276,29 @@ export function AiStand({
   const [picked, setPicked] = useState<Preset | null>(null);
   // The status when the question was put: its words must not change while it closes.
   const [switchingOff, setSwitchingOff] = useState<Status | null>(null);
-  const [resuming, setResuming] = useState<Status | null>(null);
+  // `changed`: how often the AI turned out to be another one than the question named.
+  const [resuming, setResuming] = useState<{ status: Status; changed: number } | null>(null);
+  // Counts closed questions about Hervatten: a yes that still reads then must not go on.
+  const closed = useRef(0);
+  // What somebody else did to a choice of this page.
+  const [told, setTold] = useState("");
+  // The stand as the page showed it when a card was chosen, and as the server had it last.
+  const shownStand = useRef<string | null>(null);
+  const foundStand = useRef<string | null>(null);
+  const chose = useRef(false);
   // What had the focus is gone after this save (the radios, "Nieuwe uitleg lezen").
   const refocus = useRef(false);
 
   const agreed = useAgreedSave(workspaceId, {
-    onSaved: (_change, yes) => {
+    onSaved: (change, yes) => {
       if (picked === null && yes) refocus.current = true;
+      const mine = change.privacy?.preset;
+      const theirs = foundStand.current;
+      if (mine && theirs && shownStand.current && ![mine, shownStand.current].includes(theirs)) {
+        const other = presetName(theirs);
+        const own = presetName(mine);
+        setTold(t`Iemand anders koos intussen ${other}. Jouw keuze ${own} is daarna opgeslagen.`);
+      }
     },
     // Read again, and somebody else had agreed: the button is gone with its bar.
     onNothing: () => {
@@ -250,9 +322,27 @@ export function AiStand({
     mutationFn: () => readAiStatus(queryClient, workspaceId),
     onSuccess: (now) => {
       // Else somebody else went on already, and the page shows that.
-      if (now.paused) setResuming(now);
+      if (now.paused) setResuming({ status: now, changed: 0 });
     },
   });
+
+  /** The yes to go on: only to the AI that the question named. */
+  async function resume() {
+    if (resuming === null) return;
+    const round = closed.current;
+    const now = await readAiStatus(queryClient, workspaceId);
+    if (closed.current !== round) return;
+    if (now.paused && !sameAi(now, resuming.status)) {
+      setResuming({ status: now, changed: resuming.changed + 1 });
+      return;
+    }
+    // Else somebody else went on already, or switched the AI off.
+    if (now.paused) await pause.mutateAsync(false);
+    // Nothing to pause any more, so the button is gone.
+    if (!canBePaused(now)) refocus.current = true;
+    pause.reset();
+    setResuming(null);
+  }
 
   async function switchOff() {
     const { error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai", {
@@ -272,13 +362,24 @@ export function AiStand({
     onSwitchedOff?.();
   }
 
-  const settled = !busy && switchingOff === null;
+  const settled = !busy && switchingOff === null && resuming === null;
   useEffect(() => {
     if (!settled || !refocus.current) return;
     refocus.current = false;
     // After the closed question handed the focus back to what is no longer there.
     window.setTimeout(() => section.current?.focus(), 0);
   }, [settled]);
+
+  // Somebody else switched the AI off, or moved it to the own network, around a choice here: the
+  // card that had the focus is gone, also when the question was cancelled.
+  const stands = status.data !== undefined && hasStands(status.data);
+  useEffect(() => {
+    if (stands || !settled || !chose.current) return;
+    chose.current = false;
+    window.setTimeout(() => {
+      if (document.activeElement === document.body) section.current?.focus();
+    }, 0);
+  }, [stands, settled]);
 
   // The page itself shows an error of the status.
   if (!status.data) return null;
@@ -294,25 +395,39 @@ export function AiStand({
   const words = differs.map(difference).join(", ");
   const warns = !paused && (where === "asleep" || where === "cloud");
   const canPause = paused || canBePaused(data);
-  const internet = where === "external" || where === "asleep";
+  const internet = hasStands(data);
   const stored = privacy.data && isPreset(privacy.data.preset) ? privacy.data.preset : null;
   const shown = busy && picked !== null ? picked : stored;
 
   function choose(value: string) {
     if (busy || pause.isPending || look.isPending) return;
     agreed.reset();
+    setTold("");
+    chose.current = true;
     if (value === "off") {
       setSwitchingOff(data);
       return;
     }
     if (!isPreset(value)) return;
     setPicked(value);
+    shownStand.current = stored;
     agreed.start(() => changeTo(value), "save");
   }
 
-  /** `preset`, or the stored one, with the switches as they are stored now. */
+  /** `preset`, or the stored one, with the switches as they are stored now. Null when there is
+   * no AI service on the internet any more: a yes to that one is no yes for later. */
   async function changeTo(preset?: Preset): Promise<AiChange | null> {
+    const ai = await readAiStatus(queryClient, workspaceId);
+    if (!hasStands(ai)) {
+      setTold(
+        whereOf(ai) === "off"
+          ? t`Iemand anders zette de AI intussen uit. Je keuze is niet opgeslagen.`
+          : t`Iemand anders koos intussen een andere AI. Deze keuze geldt daar niet en is niet opgeslagen.`,
+      );
+      return null;
+    }
     const now = await readAiPrivacy(queryClient, workspaceId);
+    foundStand.current = now.preset;
     const next = preset ?? now.preset;
     if (!isPreset(next)) return null;
     // Under Volledig the switches mean nothing, so they stay exactly as they are.
@@ -323,6 +438,8 @@ export function AiStand({
   function readNotice() {
     if (busy) return;
     setPicked(null);
+    setTold("");
+    shownStand.current = null;
     agreed.reset();
     agreed.start(() => changeTo(), "reread");
   }
@@ -355,20 +472,21 @@ export function AiStand({
       </div>
       {admin && canPause ? (
         <p id={pauseHintId} className="muted small ai-stand-note">
-          {paused
-            ? t`Brieven die nu binnenkomen, leest Brievie zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dit moment gelezen wordt, kan nog weggaan.`
-            : t`Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dat moment gelezen wordt, kan nog weggaan.`}
+          {pauseHint(data)}
         </p>
       ) : null}
       {/* A refusal to go on stands in its own question. */}
       <ErrorAlert error={resuming === null ? (look.error ?? pause.error) : null} />
+      {told ? (
+        <MessageBar intent="warning" role="status">
+          {told}
+        </MessageBar>
+      ) : null}
 
       {admin && where === "off" ? (
         <p className="ai-stand-note">{t`Kies eerst bij Waar wie je brieven leest.`}</p>
       ) : null}
-      {admin && where === "asleep" ? (
-        <p className="ai-stand-note">{t`Geef akkoord bij Waar. Tot dan gaat er niets naar de AI-dienst.`}</p>
-      ) : null}
+      {where === "asleep" ? <p className="ai-stand-note">{asleepText(data, admin)}</p> : null}
       {admin && where === "external" && privacy.data?.notice_outdated ? (
         <OutdatedBar
           privacy={privacy.data}
@@ -402,7 +520,7 @@ export function AiStand({
               {internet && stored ? (
                 <>
                   <StandCard value="strict" title={t`Streng`}>
-                    {t`Ook afzenders en onbekende aanhefnamen worden een code. Namen van labels gaan standaard niet mee. Dan stelt de AI geen labels voor.`}
+                    {t`Ook afzenders die Brievie al kent en namen na een aanhef worden een code. Namen van labels gaan standaard niet mee. Dan stelt de AI geen labels voor.`}
                   </StandCard>
                   <StandCard value="masked" title={t`Gemaskeerd`} recommended>
                     {t`Namen, adressen en nummers die Brievie herkent, worden een code.`}
@@ -415,11 +533,7 @@ export function AiStand({
             </div>
           </RadioGroup>
           <ErrorAlert error={agreed.error} />
-          {internet ? (
-            <MessageBar intent="info">
-              {t`Bij elke keuze, ook bij Streng, leest de AI-dienst waar de brief over gaat. Gegevens over gezondheid, geld of schulden gaan dus gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`}
-            </MessageBar>
-          ) : null}
+          {internet ? <MessageBar intent="info">{contentText(data)}</MessageBar> : null}
         </>
       ) : null}
 
@@ -452,15 +566,22 @@ export function AiStand({
         isOpen={resuming !== null}
         onOpenChange={(open) => {
           if (open) return;
+          closed.current += 1;
           setResuming(null);
           pause.reset();
         }}
         title={t`AI hervatten?`}
         confirmLabel={t`Hervatten`}
         tone="primary"
-        onConfirm={() => pause.mutateAsync(false)}
+        closeOnSuccess={false}
+        onConfirm={resume}
       >
-        <p>{resuming ? resumeSentence(resuming) : null}</p>
+        {resuming?.changed ? (
+          <ChangedNote key={resuming.changed}>
+            {t`De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je hervat.`}
+          </ChangedNote>
+        ) : null}
+        <p>{resuming ? resumeSentence(resuming.status) : null}</p>
       </ConfirmDialog>
     </section>
   );
@@ -475,6 +596,8 @@ function resumeSentence(status: Status): string {
     }
     case "local":
       return t`Nieuwe brieven gaan weer naar de AI op je eigen netwerk.`;
+    case "asleep":
+      return t`De pauze stopt, maar er gaat nog niets naar de AI. Zonder akkoord krijgt een nieuwe brief de status Verwerken mislukt. Geef daarom eerst akkoord bij Waar.`;
     default:
       return t`De pauze stopt, maar er gaat nog niets naar de AI. Pas daarvoor eerst aan wat er bij Waar staat.`;
   }

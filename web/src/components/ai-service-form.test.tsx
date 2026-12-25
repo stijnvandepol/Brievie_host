@@ -366,6 +366,16 @@ describe("the form in Waar", () => {
     expect(screen.getByRole("button", { name: "Opslaan" })).toBeEnabled();
   });
 
+  it("does not say that every letter goes to a service on the internet", async () => {
+    aiServer();
+    renderApp(path);
+    const radio = await screen.findByRole("radio", { name: /Een AI-dienst op internet/ });
+    const card = radio.closest("label") as HTMLElement;
+    expect(within(card).getByText(/^De tekst van brieven gaat naar een bedrijf/)).toHaveTextContent(
+      "Privébrieven, brieven op Niet naar AI en brieven met een label op Nooit naar AI gaan er niet heen.",
+    );
+  });
+
   it("asks again when something changed after the notice was read", async () => {
     const state = aiServer();
     const user = userEvent.setup();

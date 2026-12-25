@@ -29,10 +29,17 @@ function rowOf(name: string) {
   return screen.findByRole("row", { name: new RegExp(`^${name}`) });
 }
 
+/** Since when an administrator agreed to the AI service. */
+const SINCE = "2026-11-17T14:39:59.238Z";
+
 describe("Mensen", () => {
   it("says persons' names go along only as a code under Gemaskeerd", async () => {
     // The default privacy answer (test-server) is Gemaskeerd in force.
-    server.use(...aiHandlers("external"), ...loggedInHandlers(), ...peopleHandlers());
+    server.use(
+      ...aiHandlers("external", { since: SINCE }),
+      ...loggedInHandlers(),
+      ...peopleHandlers(),
+    );
     renderApp(path);
     expect(
       await screen.findByText(
@@ -43,7 +50,7 @@ describe("Mensen", () => {
 
   it("says that only recognised persons and their namesakes go by name under Volledig", async () => {
     server.use(
-      ...aiHandlers("external"),
+      ...aiHandlers("external", { since: SINCE }),
       ...loggedInHandlers(),
       ...peopleHandlers(),
       http.get(`*/api/v1/workspaces/${workspace.id}/ai/privacy`, () =>
@@ -71,6 +78,21 @@ describe("Mensen", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();
+  });
+
+  it("says without an agreement that no names go, and leads to AI en privacy", async () => {
+    server.use(...aiHandlers("external"), ...loggedInHandlers(), ...peopleHandlers());
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "Er is nog geen akkoord voor de AI-dienst. Er gaat niets naar een AI, ook geen namen, tot een beheerder akkoord geeft.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Naar AI en privacy" })).toHaveAttribute(
+      "href",
+      `/w/${workspace.id}/ai`,
+    );
   });
 
   it("shows one nav item Mensen and no Leden or Personen", async () => {

@@ -9,6 +9,8 @@ import type { components } from "../api/schema";
 import { type AiChange, addedKinds, choiceAfter, type WholeChoice } from "./ai-choice";
 import { AiSample } from "./ai-sample";
 import { whereOf } from "./ai-status-line";
+import { ChangedNote } from "./changed-note";
+import { NoDeadAnnouncements } from "./dead-announcements";
 import { NoticeText } from "./notice-text";
 import { ErrorAlert } from "./page";
 import { CheckRow, MessageBar } from "./ui";
@@ -36,9 +38,10 @@ export type Question = {
 /** The refusals that mean: this needs a yes to what `ask` shows. */
 const NEEDS_YES = new Set(["ai_privacy_ack_required", "ai_consent_required"]);
 
-/** Makes the change just before it is used, from what the server has then, and again after a
- * refusal; a yes sends exactly the change that was asked about. Null: what the
- * administrator chose has no meaning any more, so nothing is saved. */
+/** Makes the change just before it is used, from what the server has then: at the start, at
+ * the yes and after a refusal. A yes sends exactly the change that was asked about; when it
+ * would be another one by then, that one is asked first. Null: what the administrator chose
+ * has no meaning any more, so nothing is saved. */
 type Make<Change> = () => Promise<Change | null>;
 
 type Asked<Change> = {
@@ -103,9 +106,18 @@ export function useAgreement<Change>({
         onNothing?.();
         return "nothing" as const;
       };
-      // A yes is for exactly the change that was asked about.
-      let change = yes ? yes.change : await make();
+      let change = await make();
       if (change === null) return nothing();
+      let agreed = yes ? yes.question.preview : null;
+      // A yes is for exactly the change that was asked about, and somebody else may have
+      // changed what it was made from while the question was open.
+      if (yes && JSON.stringify(change) !== JSON.stringify(yes.change)) {
+        await refreshAi(queryClient, workspaceId);
+        const question = await ask(change);
+        if (question.preview.needs_consent) return { make, change, question, start, changed: true };
+        if (start === "reread") return nothing();
+        agreed = null;
+      }
       if (yes === null && start !== "save") {
         const question = await ask(change);
         if (question.preview.needs_consent) {
@@ -114,7 +126,6 @@ export function useAgreement<Change>({
         // Another administrator agreed or chose something else meanwhile: only show that.
         if (start === "reread") return nothing();
       }
-      let agreed = yes ? yes.question.preview : null;
       let refused: unknown;
       // Twice at most: a refusal whose notice asks nothing any more is saved without a yes.
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -229,13 +240,14 @@ function AgreementDialog({
   const { preview, title, confirmLabel, stand, added = [], later = false, sample, live } = question;
   return (
     <Dialog role="alertdialog" className="dialog">
+      <NoDeadAnnouncements />
       <Heading slot="title" level={2} className="dialog-title">
         {title}
       </Heading>
       {changed ? (
-        <MessageBar intent="warning" role="alert">
+        <ChangedNote>
           {t`Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft.`}
-        </MessageBar>
+        </ChangedNote>
       ) : null}
       {stand ? <p>{stand}</p> : null}
       {added.length > 0 ? (

@@ -9,10 +9,10 @@ import type { components } from "../api/schema";
 import { formatList } from "../format";
 import { stillText } from "./ai-now";
 import { AiToggle } from "./ai-toggle";
+import { ChangedNote } from "./changed-note";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ErrorAlert } from "./page";
 import { SaveState } from "./save-state";
-import { MessageBar } from "./ui";
 import { useSaveQueue } from "./use-save-queue";
 
 type Autopilot = components["schemas"]["AiAutopilotOut"];
@@ -243,9 +243,9 @@ function Switches({
         onConfirm={agree}
       >
         {asking?.changed ? (
-          <MessageBar intent="warning" role="alert">
+          <ChangedNote key={asking.notice}>
             {t`Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft.`}
-          </MessageBar>
+          </ChangedNote>
         ) : null}
         <Notice text={asking?.notice ?? autopilot.notice} />
       </ConfirmDialog>

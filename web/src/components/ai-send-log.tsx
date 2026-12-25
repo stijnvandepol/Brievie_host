@@ -139,7 +139,7 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
         <Link
           to="/w/$workspaceId/post/$documentId"
           params={{ workspaceId, documentId: entry.document_id }}
-          aria-label={t`Brief bekijken (gelezen op ${time})`}
+          aria-label={t`Brief bekijken (${time})`}
         >
           {t`Brief bekijken`}
         </Link>
@@ -196,7 +196,7 @@ function SendLog({ workspaceId }: { workspaceId: string }) {
   else if (log.isError) summary = unreadableLog();
   return (
     <AiSection title={sentTitle()} summary={summary}>
-      <p className="muted">{t`Elke keer dat Brievie een brief met AI las: wanneer, naar welke dienst, en of de tekst wegging. Vraagt Brievie het nog een keer, dan staat de brief er twee keer. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen.`}</p>
+      <p className="muted">{t`Elke keer dat Brievie een brief naar een AI stuurde of hem juist tegenhield: wanneer, welke dienst, en of de tekst wegging. Probeert Brievie het opnieuw, dan staat dezelfde brief er vaker. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen.`}</p>
       {log.isPending ? <Loading /> : null}
       <ErrorAlert error={log.error} />
       {log.data && entries.length === 0 ? (

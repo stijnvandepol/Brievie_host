@@ -142,9 +142,16 @@ describe("useAgreedSave", () => {
       categories: ["names", "addresses", "contact"],
       notice_outdated: true,
     };
+    // Read down to the button: the message on top would be out of view.
+    const modal = screen.getByRole("alertdialog").closest(".modal") as HTMLElement;
+    modal.scrollTop = 1644;
     await agree(user, "Akkoord");
 
     expect(await screen.findByText(CHANGED)).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+    expect(screen.getByRole("alert")).toHaveTextContent(CHANGED);
+    expect(modal).toBeInTheDocument();
+    expect(modal.scrollTop).toBe(0);
     // A new question: not agreed to yet, and it names what waits as well.
     expect(screen.getByRole("checkbox", { name: /Ik heb dit gelezen/ })).not.toBeChecked();
     expect(screen.getByText("Nummers, zoals een IBAN")).toBeVisible();

@@ -160,6 +160,30 @@ describe("the five switches", () => {
     await waitFor(() => expect(control).toBeChecked());
   });
 
+  it.each(["Labels voorstellen", "Personen herkennen"])(
+    "saves no late yes to %s under a stand that somebody else chose meanwhile",
+    async (name) => {
+      const { state, user, block, toggle } = await show({
+        choices: { labels: false, persons: false },
+        privacy: { label_names: false },
+      });
+      state.asks = sendsMore;
+      const control = await toggle(name);
+      await user.click(control);
+      await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+      state.privacy = { ...state.privacy, preset: "strict", in_force: "strict" };
+      await agree(user, "Akkoord");
+      expect(
+        await within(block).findByText(/^Iemand anders koos intussen een andere stand\. Er is/),
+      ).toBeInTheDocument();
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+      // Only the first try, which asked the question.
+      expect(state.puts.map(({ body }) => body.acknowledged)).toEqual([false]);
+      expect(state.privacy.preset).toBe("strict");
+      await waitFor(() => expect(control).not.toBeChecked());
+    },
+  );
+
   it("saves a second switch after the first, and says that it is saving", async () => {
     const { state, user, block, toggle } = await show();
     const { opened, open } = gate();
@@ -335,7 +359,7 @@ describe("what a hint says of what goes along", () => {
       "Gemaskeerd",
       {},
       /met codes in plaats van namen\.$/,
-      /iets dat een code moet worden\? Dan gaat dat label ook niet mee\.$/,
+      /een gegeven dat in die brief een code is\? Dan gaat dat label ook niet mee\.$/,
     ],
     [
       "Streng",

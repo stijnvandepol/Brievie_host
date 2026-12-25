@@ -11,6 +11,7 @@ import { AutopilotPanel, confirmNeeds, taskWord } from "./autopilot-panel";
 import { ErrorAlert } from "./page";
 import { SaveState } from "./save-state";
 import { Loading, MessageBar } from "./ui";
+import { useStandGuard } from "./use-stand-guard";
 
 type Status = components["schemas"]["AiStatusOut"];
 type Privacy = components["schemas"]["AiPrivacyOut"];
@@ -45,7 +46,7 @@ function labelsHint(status: Status, privacy: Privacy | undefined): string[] {
   const internet = where === "external" || where === "asleep";
   if (!internet || !privacy || privacy.in_force === "full") return lines;
   lines.push(
-    t`Herkent Brievie in de naam van een label iets dat een code moet worden? Dan gaat dat label ook niet mee.`,
+    t`Staat in de naam van een label iets dat een code moet worden, of een gegeven dat in die brief een code is? Dan gaat dat label ook niet mee.`,
   );
   if (privacy.in_force === "strict") lines.push(t`Bij Streng staat dit standaard uit.`);
   return lines;
@@ -99,10 +100,20 @@ function TaskSwitches({
   privacy: Privacy | undefined;
 }) {
   const saves = useSwitchSaves<Task>(workspaceId);
+  const guard = useStandGuard(workspaceId, privacy?.preset, saves.isSaving);
   // The label names as stored: what waits for an agreement can then be switched off here.
   const stored = { ...choices, labels: privacy?.label_names ?? choices.labels };
   // Without an agreement for the service itself the whole choice waits (`whenText`).
   const waits = stored.labels && !choices.labels && whereOf(status) === "external";
+
+  function change(task: Task, on: boolean) {
+    const read = guard.hold();
+    // How much goes along with these two depends on the stand, so the one that is shown counts.
+    const more = on && (task === "labels" || task === "persons");
+    const make = async () =>
+      more && (await read()) === null ? null : { switches: { [task]: on } };
+    saves.press({ name: task, on, make });
+  }
 
   return (
     <div className="ai-toggles">
@@ -112,9 +123,7 @@ function TaskSwitches({
           label={taskLabel(task)}
           hint={taskHint(task, status, privacy)}
           isSelected={saves.isOn(task, stored[task])}
-          onChange={(on) =>
-            saves.press({ name: task, on, make: async () => ({ switches: { [task]: on } }) })
-          }
+          onChange={(on) => change(task, on)}
         />
       ))}
       {waits && !saves.busy ? (
@@ -124,6 +133,7 @@ function TaskSwitches({
       ) : null}
       <SaveState isSaving={saves.isSaving} dropped={saves.dropped.map(taskLabel)} />
       <ErrorAlert error={saves.error} />
+      {guard.message}
       {saves.dialog}
     </div>
   );

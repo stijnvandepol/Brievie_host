@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   API,
   aiHandlers,
+  asRole,
   HttpResponse,
   http,
   loggedInHandlers,
@@ -102,6 +103,17 @@ describe("AI status line", () => {
   });
 });
 
+describe("the way to AI en privacy", () => {
+  it.each(["admin", "member"] as const)("is there for the role %s", async (role) => {
+    server.use(asRole(role), ...aiHandlers("off"), ...post());
+    renderApp(`/w/${workspace.id}/post`);
+    expect(await screen.findByRole("link", { name: "Naar AI en privacy" })).toHaveAttribute(
+      "href",
+      `/w/${workspace.id}/ai`,
+    );
+  });
+});
+
 describe("AiStatusSentence", () => {
   it("says where the text goes for a status it is given", () => {
     render(
@@ -160,5 +172,7 @@ describe("AiStatusSentence", () => {
       />,
     );
     expect(screen.getByText(/AI uit/)).toBeInTheDocument();
+    // Also read by somebody who is no member yet.
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 });

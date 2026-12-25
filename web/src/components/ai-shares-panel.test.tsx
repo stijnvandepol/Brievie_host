@@ -345,6 +345,45 @@ describe("the kinds that become a code", () => {
     expect(state.privacy.preset).toBe("full");
   });
 
+  it("saves no yes at all once another admin chose Streng while the question was open", async () => {
+    const { state, user, toggle } = await show();
+    await user.click(await toggle("Adressen en postcodes"));
+    await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    state.privacy = { ...state.privacy, preset: "strict", in_force: "strict", label_names: false };
+    await agree(user, "Akkoord");
+    expect(await screen.findByText(MOVED)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    // Only the first try, which asked the question.
+    expect(state.puts.map(({ body }) => body.acknowledged)).toEqual([false]);
+    expect(state.privacy).toMatchObject({ preset: "strict", categories: ALL });
+  });
+
+  it("asks again when another kind was switched while the question was open", async () => {
+    const { state, user, toggle } = await show();
+    await user.click(await toggle("Nummers"));
+    await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    const other = ["names", "contact", "numbers"];
+    state.privacy = { ...state.privacy, categories: other, categories_in_force: other };
+    await agree(user, "Akkoord");
+    expect(await screen.findByText(/^Er is intussen iets veranderd\./)).toBeVisible();
+    expect(state.puts).toHaveLength(1);
+    await agree(user, "Akkoord");
+    await waitFor(() => expect(state.puts).toHaveLength(2));
+    expect(state.puts[1]?.body).toMatchObject({
+      categories: ["names", "contact"],
+      acknowledged: true,
+    });
+  });
+
+  it("does not promise under Streng that every sender becomes a code", async () => {
+    const { block } = await show({ privacy: STRICT });
+    expect(
+      await within(block).findByText(
+        "Dit hoort bij Streng. Een afzender die Brievie nog niet kent, kan leesbaar meegaan.",
+      ),
+    ).toBeVisible();
+  });
+
   it("has no kinds to choose under Volledig, and does not say that everything goes", async () => {
     const { state, block } = await show({ privacy: { preset: "full", in_force: "full" } });
     expect(await within(block).findByText(FULL)).toBeVisible();
@@ -525,6 +564,15 @@ describe("for a member", () => {
     expect(within(block).getByText("De foto's of scans van de pagina's.")).toBeVisible();
     expect(within(block).queryByRole("switch")).not.toBeInTheDocument();
     expect(state.samples).toEqual([]);
+  });
+
+  it("says under Streng that an unknown sender can go along", async () => {
+    const { block } = await show({ privacy: STRICT }, "member");
+    expect(
+      await within(block).findByText(
+        "Een afzender die Brievie nog niet kent, kan leesbaar meegaan.",
+      ),
+    ).toBeVisible();
   });
 
   it.each([

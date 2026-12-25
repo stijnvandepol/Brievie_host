@@ -1,8 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { dateFormat } from "../format";
+import { AiPageLink } from "./ai-page-link";
 import { Icon } from "./icons";
 
 type AiStatus = components["schemas"]["AiStatusOut"];
@@ -55,8 +57,9 @@ export function cloudModelWarning({ onPage = false } = {}): string {
 }
 
 /** The line itself, for a status that is already known (also one an invitee gets before
- * joining): whether an AI reads the letters, where their text goes and since when. */
-export function AiStatusSentence({ status: data }: { status: AiStatus }) {
+ * joining): whether an AI reads the letters, where their text goes and since when. `link`: to
+ * the page about it, for who can open that. */
+export function AiStatusSentence({ status: data, link }: { status: AiStatus; link?: ReactNode }) {
   let sentence: string;
   let warning = false;
   if (data.paused) {
@@ -80,7 +83,9 @@ export function AiStatusSentence({ status: data }: { status: AiStatus }) {
   return (
     <p className="ai-status muted small">
       <Icon name={warning ? "warning" : "info"} className="ai-status-icon" />
-      <span>{sentence}</span>
+      <span>
+        {sentence} {link}
+      </span>
     </p>
   );
 }
@@ -88,5 +93,7 @@ export function AiStatusSentence({ status: data }: { status: AiStatus }) {
 /** The same line for a workspace of the caller. Nothing while the answer is not known. */
 export function AiStatusLine({ workspaceId }: { workspaceId: string }) {
   const { data } = useQuery(aiStatusQuery(workspaceId));
-  return data ? <AiStatusSentence status={data} /> : null;
+  return data ? (
+    <AiStatusSentence status={data} link={<AiPageLink workspaceId={workspaceId} />} />
+  ) : null;
 }

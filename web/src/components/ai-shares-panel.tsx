@@ -1,7 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
-import { readAiPrivacy } from "../api/ai";
+import { useQuery } from "@tanstack/react-query";
 import { aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { formatList } from "../format";
@@ -17,6 +15,7 @@ import { NoticeText } from "./notice-text";
 import { ErrorAlert } from "./page";
 import { SaveState } from "./save-state";
 import { Loading, MessageBar } from "./ui";
+import { useStandGuard } from "./use-stand-guard";
 
 type Status = components["schemas"]["AiStatusOut"];
 type Privacy = components["schemas"]["AiPrivacyOut"];
@@ -43,6 +42,11 @@ function numbersHint(): string {
 /** What Streng masks besides the kinds that can be switched. */
 function strictKinds(): string {
   return t`Bekende afzenders, en namen na meneer, mevrouw of Geachte`;
+}
+
+/** What Streng cannot do: only the senders of letters somebody checked are known. */
+function unknownSender(): string {
+  return t`Een afzender die Brievie nog niet kent, kan leesbaar meegaan.`;
 }
 
 /** Said with Volledig. */
@@ -105,22 +109,15 @@ function KindSwitches({
   /** Volledig can be chosen above, so a hint may send there. */
   internet: boolean;
 }) {
-  const queryClient = useQueryClient();
-  // Somebody else chose another stand before this was saved.
-  const [movedTo, setMovedTo] = useState<string | null>(null);
   const saves = useSwitchSaves<Kind>(workspaceId);
-  // The stand changed once more: what was said about the last change is over.
-  if (movedTo !== null && movedTo !== privacy.preset && !saves.isSaving) setMovedTo(null);
+  // The switch belongs to the stand that is shown.
+  const guard = useStandGuard(workspaceId, privacy.preset, saves.isSaving);
 
   function change(kind: Kind, on: boolean) {
-    setMovedTo(null);
+    const read = guard.hold();
     const make = async () => {
-      const now = await readAiPrivacy(queryClient, workspaceId);
-      // The switch belonged to the stand that was shown.
-      if (now.preset !== privacy.preset || !isPreset(now.preset)) {
-        setMovedTo(now.preset);
-        return null;
-      }
+      const now = await read();
+      if (now === null || !isPreset(now.preset)) return null;
       return {
         privacy: { preset: now.preset, categories: switched(now.categories, kind, on) },
       };
@@ -141,7 +138,7 @@ function KindSwitches({
             </AiFact>
             {privacy.preset === "strict" ? (
               <AiFact name={strictKinds()} value={t`Altijd aan`} icon="lock">
-                {t`Dit hoort bij Streng.`}
+                {t`Dit hoort bij Streng.`} {unknownSender()}
               </AiFact>
             ) : null}
           </AiFacts>
@@ -163,11 +160,7 @@ function KindSwitches({
       )}
       <SaveState isSaving={saves.isSaving} dropped={saves.dropped.map(kindLabel)} />
       <ErrorAlert error={saves.error} />
-      {movedTo !== null && movedTo === privacy.preset ? (
-        <MessageBar intent="warning" role="status">
-          {t`Iemand anders koos intussen een andere stand. Er is niets opgeslagen. Kijk de keuzes na en kies opnieuw.`}
-        </MessageBar>
-      ) : null}
+      {guard.message}
       {saves.dialog}
     </>
   );
@@ -266,7 +259,11 @@ function MemberView({ privacy }: { privacy: Privacy }) {
       ) : (
         <AiFacts>
           <AiFact name={t`Namen`} value={coded} />
-          {privacy.in_force === "strict" ? <AiFact name={strictKinds()} value={coded} /> : null}
+          {privacy.in_force === "strict" ? (
+            <AiFact name={strictKinds()} value={coded}>
+              {unknownSender()}
+            </AiFact>
+          ) : null}
           {KINDS.map((kind) => (
             <AiFact
               key={kind}

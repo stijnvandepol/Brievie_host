@@ -358,7 +358,7 @@ export function AiServiceForm({
                 <span className="radio-indicator" />
               </span>
               <strong>{t`Een AI-dienst op internet`}</strong>
-              <span>{t`De tekst van elke brief gaat naar een bedrijf dat de AI levert. Je leest eerst wat er weggaat en geeft daar akkoord op.`}</span>
+              <span>{t`De tekst van brieven gaat naar een bedrijf dat de AI levert. Privébrieven, brieven op Niet naar AI en brieven met een label op Nooit naar AI gaan er niet heen. Je leest eerst wat er weggaat en geeft daar akkoord op.`}</span>
             </Radio>
           </div>
         </RadioGroup>

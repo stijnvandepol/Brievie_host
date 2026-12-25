@@ -13,14 +13,23 @@ import {
   type Status,
   whereBlock,
 } from "../test-ai";
-import { asRole, errorBody, HttpResponse, http, renderApp, server, workspace } from "../test-utils";
+import {
+  asRole,
+  errorBody,
+  gate,
+  HttpResponse,
+  http,
+  renderApp,
+  server,
+  workspace,
+} from "../test-utils";
 
 type Setup = Parameters<typeof aiPageServer>[0];
 
 const PAUSE_NOTE =
-  "Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dat moment gelezen wordt, kan nog weggaan.";
+  "Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. Die brieven kan de AI ook later niet meer lezen. Een brief die op dat moment gelezen wordt, kan nog weggaan.";
 const PAUSED_NOTE =
-  "Brieven die nu binnenkomen, leest Brievie zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dit moment gelezen wordt, kan nog weggaan.";
+  "Brieven die nu binnenkomen, leest Brievie zonder AI. Die brieven kan de AI ook later niet meer lezen. Een brief die op dit moment gelezen wordt, kan nog weggaan.";
 const PAUSED =
   "Gepauzeerd: er gaat niets naar de AI. Je dienst, akkoord en keuzes blijven bewaard.";
 const PRESETS = ["Uit", "Streng", "Gemaskeerd Aanbevolen", "Volledig"];
@@ -53,7 +62,7 @@ describe("the stand of each workspace", () => {
       "external without consent",
       { status: asleep },
       "AI is ingesteld, maar niemand gaf akkoord.",
-      null,
+      "Pauze",
       PRESETS,
       true,
     ],
@@ -86,7 +95,7 @@ describe("the stand of each workspace", () => {
     [
       "paused without consent",
       { status: { ...asleep, paused: true } },
-      PAUSED,
+      "Gepauzeerd: er gaat niets naar de AI. Je dienst en keuzes blijven bewaard.",
       "Hervatten",
       PRESETS,
       false,
@@ -190,13 +199,64 @@ describe("the stand of each workspace", () => {
     aiPageServer({ status: local });
     renderApp(aiPath);
     await stand();
-    expect(screen.queryByText(/^Bij elke keuze, ook bij Streng/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/leest de AI-dienst/)).not.toBeInTheDocument();
   });
 
-  it("says that health and money go along whatever is chosen", async () => {
-    aiPageServer();
+  it.each<[Status, string]>([
+    [external, "Bij Streng, Gemaskeerd en Volledig leest de AI-dienst waar een brief over gaat."],
+    [
+      paused,
+      "Na de pauze leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat.",
+    ],
+    [
+      asleep,
+      "Na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat.",
+    ],
+    [
+      { ...asleep, paused: true },
+      "Na de pauze en na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat.",
+    ],
+  ])("says that health and money go along with every stand but Uit (%#)", async (status, start) => {
+    aiPageServer({ status });
     renderApp(aiPath);
-    expect(await screen.findByText(/^Bij elke keuze, ook bij Streng/)).toBeVisible();
+    expect(
+      await screen.findByText(
+        `${start} Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`,
+      ),
+    ).toBeVisible();
+  });
+
+  it("says what happens to new letters without an agreement, and the ways out", async () => {
+    const state = aiPageServer({ status: asleep });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    expect(
+      await screen.findByText(
+        "Geef akkoord bij Waar. Tot dan gaat er niets naar de AI-dienst en krijgt een nieuwe brief de status Verwerken mislukt. Nu nog geen akkoord geven? Kies dan Pauze of Uit: Brievie leest nieuwe brieven dan zonder AI.",
+      ),
+    ).toBeVisible();
+    const pause = screen.getByRole("button", { name: "Pauze" });
+    // Nothing is on its way to a service nobody agreed to.
+    expect(pause).toHaveAccessibleDescription(
+      "Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. Die brieven kan de AI ook later niet meer lezen.",
+    );
+    await user.click(pause);
+    expect(
+      await screen.findByText("Geef akkoord bij Waar. Tot dan gaat er niets naar de AI-dienst."),
+    ).toBeVisible();
+    expect(screen.queryByText(/Verwerken mislukt/)).not.toBeInTheDocument();
+    expect(state.puts).toEqual([{ to: "pause", body: { paused: true } }]);
+  });
+
+  it("tells a member the same without what they cannot do", async () => {
+    aiPageServer({ status: asleep });
+    server.use(asRole("member"));
+    renderApp(aiPath);
+    expect(
+      await screen.findByText(
+        "Tot een beheerder akkoord geeft, gaat er niets naar de AI-dienst en krijgt een nieuwe brief de status Verwerken mislukt.",
+      ),
+    ).toBeVisible();
   });
 
   it("describes each stand, Gemaskeerd recommended and chosen", async () => {
@@ -211,7 +271,7 @@ describe("the stand of each workspace", () => {
       "Namen en gegevens gaan gewoon mee. Alleen een BSN dat Brievie herkent, wordt een code.",
     );
     expect(screen.getByRole("radio", { name: "Streng" })).toHaveAccessibleDescription(
-      "Ook afzenders en onbekende aanhefnamen worden een code. Namen van labels gaan standaard niet mee. Dan stelt de AI geen labels voor.",
+      "Ook afzenders die Brievie al kent en namen na een aanhef worden een code. Namen van labels gaan standaard niet mee. Dan stelt de AI geen labels voor.",
     );
   });
 
@@ -288,6 +348,92 @@ describe("the pause", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(state.puts).toEqual([{ to: "pause", body: { paused: false } }]);
     expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
+  });
+
+  it.each<[string, Status, string]>([
+    [
+      "another service",
+      { supplier: "openai", host: "api.openai.com" } as Status,
+      "Nieuwe brieven gaan weer naar OpenAI (Verenigde Staten).",
+    ],
+    [
+      // Another address at the same host shows only as a newer agreement.
+      "a newer agreement",
+      { since: "2026-12-01T09:00:00.000Z" } as Status,
+      "Nieuwe brieven gaan weer naar Mistral (Frankrijk).",
+    ],
+  ])("does not go on to %s than the question named, but asks again", async (_, now, sentence) => {
+    const state = aiPageServer({ status: paused });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("button", { name: "Hervatten" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "AI hervatten?" });
+    state.status = { ...paused, ...now };
+    const yes = within(dialog).getByRole("button", { name: "Hervatten" });
+    await user.click(yes);
+
+    const changed = await within(dialog).findByRole("alert");
+    expect(changed).toHaveTextContent(
+      "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je hervat.",
+    );
+    expect(changed).toHaveFocus();
+    expect(within(dialog).getByText(sentence)).toBeVisible();
+    expect(state.puts).toEqual([]);
+    await waitFor(() => expect(yes).not.toHaveAttribute("data-pending"));
+    await user.click(yes);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.puts).toEqual([{ to: "pause", body: { paused: false } }]);
+  });
+
+  it("sends nothing when somebody else went on while the question was open", async () => {
+    const state = aiPageServer({ status: paused });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("button", { name: "Hervatten" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "AI hervatten?" });
+    state.status = external;
+    await user.click(within(dialog).getByRole("button", { name: "Hervatten" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.puts).toEqual([]);
+    expect(await screen.findByRole("button", { name: "Pauze" })).toBeVisible();
+  });
+
+  it("puts the focus on the stand when the AI was switched off meanwhile", async () => {
+    const state = aiPageServer({ status: paused });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("button", { name: "Hervatten" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "AI hervatten?" });
+    state.status = { mode: "off" };
+    await user.click(within(dialog).getByRole("button", { name: "Hervatten" }));
+    expect(await screen.findByText("AI staat uit. Er gaat niets naar een AI.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
+    expect(state.puts).toEqual([]);
+  });
+
+  it("does not go on when the question is cancelled while the status is read", async () => {
+    const state = aiPageServer({ status: paused });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("button", { name: "Hervatten" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "AI hervatten?" });
+    const { opened, open } = gate();
+    let answered = 0;
+    server.use(
+      http.get(aiBase, async () => {
+        await opened;
+        answered += 1;
+        return HttpResponse.json(state.status);
+      }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Hervatten" }));
+    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    open();
+    await waitFor(() => expect(answered).toBeGreaterThan(0));
+    // Long enough for a pause that would still end.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(state.puts).toEqual([]);
+    expect(screen.getByRole("button", { name: "Hervatten" })).toBeVisible();
   });
 
   it("goes on when Hervatten is cancelled, with the focus back on the button", async () => {
@@ -461,6 +607,61 @@ describe("another stand", () => {
     state.status = { ...external, supplier: "openai", host: "api.openai.com" };
     await user.click(screen.getByRole("button", { name: "Annuleren" }));
     expect(await screen.findByText("Gemaskeerd, naar OpenAI (Verenigde Staten).")).toBeVisible();
+  });
+
+  it("says it when the yes replaced a stand that somebody else just chose", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Volledig" }));
+    await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });
+    state.privacy = { ...state.privacy, preset: "strict", in_force: "strict" };
+    await agree(user, "Volledig kiezen");
+    expect(
+      await screen.findByText(
+        "Iemand anders koos intussen Streng. Jouw keuze Volledig is daarna opgeslagen.",
+      ),
+    ).toBeInTheDocument();
+    expect(state.privacy.preset).toBe("full");
+  });
+
+  it.each<[string, Status, string]>([
+    [
+      "switched the AI off",
+      { mode: "off" },
+      "Iemand anders zette de AI intussen uit. Je keuze is niet opgeslagen.",
+    ],
+    [
+      "moved to the own network",
+      local,
+      "Iemand anders koos intussen een andere AI. Deze keuze geldt daar niet en is niet opgeslagen.",
+    ],
+  ])("saves no yes when somebody else %s, says so and keeps the focus", async (_, now, text) => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Volledig" }));
+    await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });
+    state.status = now;
+    await agree(user, "Volledig kiezen");
+    expect(await screen.findByText(text)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
+    // Only the first try, which asked the question.
+    expect(state.puts.map(({ body }) => body.acknowledged)).toEqual([false]);
+    expect(state.privacy.preset).toBe("masked");
+  });
+
+  it("keeps the focus when the AI turns out to be off after a cancelled question", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Volledig" }));
+    await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });
+    state.status = { mode: "off" };
+    await user.click(screen.getByRole("button", { name: "Annuleren" }));
+    expect(await screen.findByText("AI staat uit. Er gaat niets naar een AI.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
   });
 
   it("sends the switches as they are stored now, not as an old page has them", async () => {
@@ -720,8 +921,8 @@ describe("a notice that changed", () => {
     await agree(user, "Akkoord");
     expect(await screen.findByText("Streng, naar Mistral (Frankrijk).")).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
-    // Only the yes that was refused.
-    expect(state.puts).toHaveLength(1);
+    // The yes was for a choice that is gone, so it is not even sent.
+    expect(state.puts).toEqual([]);
     expect(state.privacy.preset).toBe("strict");
     await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
   });

@@ -68,7 +68,12 @@ export function requestText(request: Request): string {
         t`Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.`,
       ]
     : [t`Verstuurd op ${date} om ${time} naar ${host}, ${preset}.`];
-  return [...parts, codesText(request), readableText(request.shared ?? [])]
+  // Always said, so it tells nothing about the sender of this letter.
+  const sender =
+    request.preset === "strict"
+      ? t`Een afzender die Brievie toen nog niet kende, kon leesbaar meegaan.`
+      : "";
+  return [...parts, codesText(request), readableText(request.shared ?? []), sender]
     .filter(Boolean)
     .join(" ");
 }

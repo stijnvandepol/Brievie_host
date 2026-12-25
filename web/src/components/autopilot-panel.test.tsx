@@ -351,6 +351,7 @@ describe("automatisch verwerken", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft.",
     );
+    expect(within(dialog).getByRole("alert")).toHaveFocus();
     expect(within(dialog).getByText("Er staat nu iets anders.")).toBeVisible();
     expect(state.puts).toEqual([]);
     await waitFor(async () => {
