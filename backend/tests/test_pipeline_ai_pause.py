@@ -10,7 +10,7 @@ from django.test import Client
 from pytest_django import Settings
 
 from apps.audit.models import WorkspaceAuditEvent
-from apps.documents.models import Document, DocumentLabel, DocumentSuggestion
+from apps.documents.models import Document, DocumentLabel, DocumentShare, DocumentSuggestion
 from apps.labels.models import Label
 from apps.pipeline import jobs, plain_reading, settings_service
 from apps.pipeline.choices import ExtractionRequest
@@ -388,13 +388,19 @@ def test_an_unknown_mode_sends_nothing(ws_a: Workspace, name: str) -> None:
         with pytest.raises(PermanentError, match="ai_not_configured"):
             settings_service.provider_for(ws_a.id)
     document = make_document(ws_a)
-    restrict_raw(document, [admin_of(ws_a)])
+    admin = admin_of(ws_a)
+    # A share, as in the product: the pipeline makes the reader rows anew from it.
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        DocumentShare.objects.create(workspace=ws_a, document=document, user=admin)
+    restrict_raw(document, [admin])
 
     run(ws_a, document, provider)
 
     assert provider.requests == []
     assert _read_plainly(ws_a, document)
-    shown = _client(admin_of(ws_a)).get(f"{documents_url(ws_a.id)}/{document.id}/ai-preview").json()
+    response = _client(admin).get(f"{documents_url(ws_a.id)}/{document.id}/ai-preview")
+    assert response.status_code == 200, response.json()
+    shown = response.json()
     assert (shown["sends"], shown["kept"], shown["text"]) == (False, "ai_off", "")
 
 
@@ -542,8 +548,10 @@ def test_the_preview_says_paused(ws_a: Workspace) -> None:
     assert client.get(url).json()["sends"] is True
     _pause(ws_a)
 
-    body = client.get(url).json()
+    response = client.get(url)
 
+    assert response.status_code == 200, response.json()
+    body = response.json()
     assert (body["mode"], body["sends"], body["kept"]) == ("external", False, "paused")
     assert (body["text"], body["persons"], body["labels"]) == ("", [], [])
 
