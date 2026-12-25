@@ -58,8 +58,8 @@ class MaskPolicy:
     categories: frozenset[Category] = ALL_CATEGORIES
     # Whether the label names go along.
     label_names: bool = True
-    # With names not masked: whether only the persons the letter names go along (`full`), or
-    # every person (a service on the own network).
+    # With names not masked: whether only the persons the letter may name go along (`full`),
+    # or every person (a service on the own network).
     named_persons_only: bool = False
 
     @classmethod
@@ -153,10 +153,13 @@ class MaskResult:
     the counts for the send log.
 
     `person_tags` says which tag each known person got in this letter, so the person list
-    of the prompt can name the tag instead of the name (`mask_people_list`).
+    of the prompt can name the tag instead of the name (`mask_people_list`). A name that
+    several persons share has a tag of its own and no entry there; `named_persons` holds
+    everybody a masked name may mean, those who share it included.
     """
 
     text: str = field(repr=False)
     tag_map: TagMap = field(repr=False)
     counts: MaskCounts = MaskCounts()
     person_tags: Mapping[UUID, str] = field(default_factory=_empty_person_tags, repr=False)
+    named_persons: frozenset[UUID] = field(default=frozenset(), repr=False)

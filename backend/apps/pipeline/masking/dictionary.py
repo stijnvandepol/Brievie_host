@@ -517,7 +517,9 @@ def person_spans(
     prepared: Prepared, persons: Sequence[KnownPerson], forms: Sequence[NameForm]
 ) -> Iterator[Span]:
     """Every place a known person is named. One person: key `person:<id>`, restored to
-    the display name by default. A form of several persons: key `name:<form>`.
+    the display name by default. A form of several persons: key `name:<form>`. Either way
+    `Span.persons` holds everybody who has the form, whatever its shape: "Groot" is the
+    surname of Kees Groot and a word of the surname of Jan de Groot.
 
     A derived form (surname, given name) has the rank of a keyword: it loses to a date or
     an amount it touches, which a form the workspace typed never does.
@@ -533,6 +535,10 @@ def person_spans(
         if len(words := phrase.split()) > 1
     )
     partners = partner_words(persons)
+    sharing: dict[str, frozenset[UUID]] = {}
+    for form in forms:
+        needle = normalise(form.phrase)
+        sharing[needle] = sharing.get(needle, frozenset()) | form.person_ids
     text = prepared.original
     letters = _letters_only(prepared)
     for form in sorted(forms, key=lambda f: f.shape):
@@ -542,6 +548,7 @@ def person_spans(
             key, primary = f"person:{person_id}", display[person_id]
         else:
             key, primary = f"name:{normalise(form.phrase)}", ""
+        everyone = sharing[normalise(form.phrase)]
         given = givens[next(iter(form.person_ids))] if single else None
         found: set[tuple[int, int]] = set()
         if form.shape is Shape.SHORT:
@@ -554,11 +561,12 @@ def person_spans(
         for span in sorted(found):
             accepted = _accepted_span(text, form, span, given, every_given, partners)
             if accepted is not None:
-                yield replace(accepted, key=key, primary=primary)
+                named = replace(accepted, key=key, primary=primary, persons=everyone)
+                yield named
                 if form.shape is Shape.SHORT and (accepted.start, accepted.end) != span:
                     # The two letters alone as well: "Ng, Marie" may lose to another span
                     # over "Marie", and no other form covers "Ng".
-                    yield replace(accepted, start=span[0], end=span[1], key=key, primary=primary)
+                    yield replace(named, start=span[0], end=span[1])
 
 
 def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Span]:

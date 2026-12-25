@@ -13,10 +13,17 @@ from typing import cast
 import pytest
 
 from apps.pipeline.choices import AI_TASKS, CONFIRM_TASKS, Choice, ExtractionRequest, aliased
-from apps.pipeline.masking import KnownEntities, KnownPerson, MaskPolicy, Preset, TagMap
+from apps.pipeline.masking import (
+    KnownEntities,
+    KnownPerson,
+    MaskPolicy,
+    Preset,
+    TagMap,
+    mask_text,
+)
 from apps.pipeline.models import PRIVACY_CATEGORIES
 from apps.pipeline.outgoing import Letter, parse_answer, prepare
-from apps.pipeline.providers import system_prompt, user_message
+from apps.pipeline.providers import MAX_TEXT_CHARS, system_prompt, user_message
 from apps.pipeline.schema import ExtractionPayload, json_schema
 from apps.pipeline.settings_service import mask_policy
 
@@ -305,23 +312,82 @@ def test_a_name_variant_counts_as_named(text: str) -> None:
     assert [c.name for c in out.request.persons] == ["Jo Smit"]
 
 
+JAN = KnownPerson(uuid.UUID(int=111), "Jan de Vries")
+JOHANNA = KnownPerson(uuid.UUID(int=112), "Johanna de Vries")
+
+
+def offered(text: str, persons: Sequence[KnownPerson], policy: MaskPolicy = FULL) -> list[str]:
+    """The ids of `persons` that go along with `text`, as display names."""
+    names = {person.person_id: person.display_name for person in persons}
+    preset = "full" if policy is FULL else "masked"
+    out = prepare(letter(text, persons), preset, policy, ALL)
+    return [names[choice.target_id] for choice in out.request.persons]
+
+
 @pytest.mark.parametrize(
     "text",
     [
         "Geachte Jo Smit, ...",
         "Beste J. Smit en Sam,",
         "Aan de bewoners",
-        "Familie Smit",  # Jo and Kim: nobody can say which of the two
         "De smit belt om 8 uur",
+        "Mail jo.smit@example.nl",
     ],
 )
 def test_full_recognises_whom_masked_recognises(text: str) -> None:
-    persons = [JO, SAM, KnownPerson(uuid.UUID(int=103), "Kim Smit")]
-    full = prepare(letter(text, persons), "full", FULL, ALL)
-    masked = prepare(letter(text, persons), "masked", MaskPolicy(), ALL)
+    assert offered(text, [JO, SAM]) == offered(text, [JO, SAM], MaskPolicy())
 
-    assert [c.alias for c in full.request.persons] == [c.alias for c in masked.request.persons]
-    assert full.request.text == text
+
+@pytest.mark.parametrize(
+    "text",
+    ["Geachte heer J. de Vries", "familie De Vries", "Mevrouw De Vries", "Beste J de Vries,"],
+)
+def test_everyone_who_shares_the_name_goes_along(text: str) -> None:
+    assert offered(text, [JAN, JOHANNA, SAM]) == ["Jan de Vries", "Johanna de Vries"]
+    # Masked, the shared name has a code of its own, so neither is in the list.
+    assert offered(text, [JAN, JOHANNA, SAM], MaskPolicy()) == []
+
+
+def test_everyone_with_the_same_stored_variant_goes_along() -> None:
+    persons = [replace(JO, variants=("Oma",)), replace(SAM, variants=("Oma",)), JAN]
+
+    assert offered("Lieve oma, ...", persons) == ["Jo Smit", "Sam Bakker"]
+
+
+def test_a_surname_that_is_also_a_word_of_another_surname_offers_both() -> None:
+    kees = KnownPerson(uuid.UUID(int=113), "Kees Groot")
+    jan = KnownPerson(uuid.UUID(int=114), "Jan de Groot")
+
+    assert offered("Geachte heer Groot,", [kees, jan, SAM]) == ["Jan de Groot", "Kees Groot"]
+
+
+def test_a_whole_name_offers_only_that_person() -> None:
+    assert offered("Geachte heer Jan de Vries,", [JAN, JOHANNA, SAM]) == ["Jan de Vries"]
+
+
+def test_a_street_named_as_a_person_does_not_offer_that_person() -> None:
+    anne = KnownPerson(uuid.UUID(int=115), "Anne Kerkstraat")
+
+    assert offered("Kerkstraat 12\n1234 AB Utrecht", [anne, SAM]) == []
+    assert offered("Geachte mevrouw Kerkstraat,", [anne, SAM]) == ["Anne Kerkstraat"]
+
+
+@pytest.mark.parametrize("break_", ["", "\f"])
+def test_a_person_named_only_after_the_cut_does_not_go_along(break_: str) -> None:
+    text = "Geachte Jo Smit,\n" + "tekst " * (MAX_TEXT_CHARS // 6) + break_ + "Beste Sam Bakker,"
+
+    out = prepare(letter(text, [JO, SAM]), "full", FULL, ALL)
+
+    assert [choice.name for choice in out.request.persons] == ["Jo Smit"]
+    assert "Sam Bakker" not in user_message(out.request)
+
+
+def test_who_is_named_is_not_in_the_repr_of_a_result() -> None:
+    result = mask_text("familie De Vries", KnownEntities(persons=(JAN, JOHANNA)), MaskPolicy())
+
+    assert result.named_persons == {JAN.person_id, JOHANNA.person_id}
+    assert dict(result.person_tags) == {}
+    assert "named_persons" not in repr(result)
 
 
 @pytest.mark.parametrize(("preset", "policy"), EVERY_PRESET, ids=PRESET_IDS)

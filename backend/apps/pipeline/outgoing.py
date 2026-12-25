@@ -33,7 +33,6 @@ from apps.pipeline.masking import (
     MaskPolicy,
     MaskResult,
     PersonRole,
-    Preset,
     TagMap,
     guard_scan,
     mask_label_list,
@@ -200,12 +199,14 @@ def _masked(
 def _offered(
     request: ExtractionRequest, known: KnownEntities, policy: MaskPolicy
 ) -> tuple[Choice, ...]:
-    """The persons the AI may choose from: under `named_persons_only` those the letter
-    names, recognised exactly as `masked` recognises them, else all."""
+    """The persons the AI may choose from. Under `named_persons_only`: everybody whom a name
+    may mean that `masked`, with every category on, masks in the letter as it is cut to
+    size. Persons who share that name all go along (under `masked` a shared name has a code
+    of its own, so it offers none of them), so the AI does not take a known person for a new
+    one. Else all."""
     if not policy.named_persons_only:
         return request.persons
-    names_only = MaskPolicy(Preset.MASKED, frozenset({Category.NAMES}))
-    named = mask_text(request.text, known, names_only).person_tags
+    named = mask_text(cut(request.text), known, MaskPolicy()).named_persons
     return tuple(person for person in request.persons if person.target_id in named)
 
 
