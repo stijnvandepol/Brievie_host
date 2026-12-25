@@ -79,6 +79,13 @@ function asleepText(status: Status, admin: boolean): string {
     : t`Tot een beheerder akkoord geeft, gaat er niets naar de AI-dienst en krijgt een nieuwe brief de status Verwerken mislukt.`;
 }
 
+/** What happens to a new letter while the model runs on the internet, and the way out. */
+function cloudText(admin: boolean): string {
+  return admin
+    ? t`Tot dan krijgt een nieuwe brief de status Verwerken mislukt. Nu nog geen ander model kiezen? Kies dan Uit: Brievie leest nieuwe brieven dan zonder AI.`
+    : t`Tot dan krijgt een nieuwe brief de status Verwerken mislukt.`;
+}
+
 /** The one sentence on top. Without `privacy` or `choices` (not known) it says nothing about
  * them: a page that cannot tell what is customised must not claim the standard. */
 function standSentence(
@@ -487,6 +494,8 @@ export function AiStand({
         <p className="ai-stand-note">{t`Kies eerst bij Waar wie je brieven leest.`}</p>
       ) : null}
       {where === "asleep" ? <p className="ai-stand-note">{asleepText(data, admin)}</p> : null}
+      {/* During a pause a new letter is read without AI, whatever the model. */}
+      {where === "cloud" && !paused ? <p className="ai-stand-note">{cloudText(admin)}</p> : null}
       {admin && where === "external" && privacy.data?.notice_outdated ? (
         <OutdatedBar
           privacy={privacy.data}

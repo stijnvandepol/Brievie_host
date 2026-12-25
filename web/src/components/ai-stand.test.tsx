@@ -259,6 +259,29 @@ describe("the stand of each workspace", () => {
     ).toBeVisible();
   });
 
+  it.each<[string, Status, boolean, string | null]>([
+    [
+      "an admin",
+      cloud,
+      false,
+      "Tot dan krijgt een nieuwe brief de status Verwerken mislukt. Nu nog geen ander model kiezen? Kies dan Uit: Brievie leest nieuwe brieven dan zonder AI.",
+    ],
+    ["a member", cloud, true, "Tot dan krijgt een nieuwe brief de status Verwerken mislukt."],
+    // During a pause the letter is read without AI, whatever the model.
+    ["an admin during a pause", { ...cloud, paused: true }, false, null],
+  ])(
+    "says what happens to new letters with a cloud model to %s",
+    async (_, status, member, text) => {
+      aiPageServer({ status });
+      if (member) server.use(asRole("member"));
+      renderApp(aiPath);
+      const top = await stand();
+      if (text === null)
+        expect(within(top).queryByText(/Verwerken mislukt/)).not.toBeInTheDocument();
+      else expect(within(top).getByText(text)).toBeVisible();
+    },
+  );
+
   it("describes each stand, Gemaskeerd recommended and chosen", async () => {
     aiPageServer();
     renderApp(aiPath);

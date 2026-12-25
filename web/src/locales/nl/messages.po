@@ -2607,6 +2607,10 @@ msgid "Deze brief staat in de prullenbak."
 msgstr "Deze brief staat in de prullenbak."
 
 #: src/components/ai-outgoing.tsx
+msgid "Deze brief staat op Niet naar AI, heeft een label dat op Nooit naar AI staat, of krijgt zo'n label van een regel. Brievie stuurt hem naar geen enkele AI, ook niet naar de AI op je eigen netwerk. Er gaat niets weg."
+msgstr "Deze brief staat op Niet naar AI, heeft een label dat op Nooit naar AI staat, of krijgt zo'n label van een regel. Brievie stuurt hem naar geen enkele AI, ook niet naar de AI op je eigen netwerk. Er gaat niets weg."
+
+#: src/components/ai-outgoing.tsx
 msgid "Deze brief staat op Niet naar AI. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg."
 msgstr "Deze brief staat op Niet naar AI. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg."
 
@@ -6885,6 +6889,14 @@ msgstr "Toewijzen"
 #: src/routes/search.tsx
 msgid "Tot"
 msgstr "Tot"
+
+#: src/components/ai-stand.tsx
+msgid "Tot dan krijgt een nieuwe brief de status Verwerken mislukt."
+msgstr "Tot dan krijgt een nieuwe brief de status Verwerken mislukt."
+
+#: src/components/ai-stand.tsx
+msgid "Tot dan krijgt een nieuwe brief de status Verwerken mislukt. Nu nog geen ander model kiezen? Kies dan Uit: Brievie leest nieuwe brieven dan zonder AI."
+msgstr "Tot dan krijgt een nieuwe brief de status Verwerken mislukt. Nu nog geen ander model kiezen? Kies dan Uit: Brievie leest nieuwe brieven dan zonder AI."
 
 #: src/components/document-details-form.tsx
 msgid "Tot deze datum kan niemand het voorgoed wissen. Leeg: geen datum."

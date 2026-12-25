@@ -135,10 +135,15 @@ export function presetName(preset: string): string {
  * `isPrivate`: whether the letter is private now, where the caller knows. `excluded_private`
  * also holds a letter that a rule would make private (a proposed Zorg label, for one): it
  * must not read as private when everyone who sees the workspace's post can read it.
+ * `local`: the AI is on the own network, which may read a private letter. The server still says
+ * `excluded_private` for a private letter there, but what holds it back is "Niet naar AI" or a label.
  */
-function keptText(kept: string, isPrivate: boolean | undefined): string {
+function keptText(kept: string, isPrivate: boolean | undefined, local: boolean): string {
   switch (kept) {
     case "excluded_private":
+      if (local) {
+        return t`Deze brief staat op Niet naar AI, heeft een label dat op Nooit naar AI staat, of krijgt zo'n label van een regel. Brievie stuurt hem naar geen enkele AI, ook niet naar de AI op je eigen netwerk. Er gaat niets weg.`;
+      }
       return isPrivate === false
         ? t`Deze brief is nu niet privé. Een regel maakt hem waarschijnlijk privé, bijvoorbeeld omdat hij het label Zorg krijgt. Daarom stuurt Brievie hem niet naar een AI-dienst op internet. Er gaat niets weg.`
         : t`Deze brief is privé. Brievie stuurt hem niet naar een AI-dienst op internet. Er gaat niets weg.`;
@@ -226,7 +231,7 @@ export function OutgoingView({
 
   // Under Volledig the last check looks for a BSN only: no green "nothing found" there.
   const whole = preview.sends && !local && preview.preset === "full";
-  let verdict = keptText(preview.kept, isPrivate);
+  let verdict = keptText(preview.kept, isPrivate, local);
   if (preview.sends) {
     if (local) {
       verdict = t`De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code.`;
