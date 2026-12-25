@@ -1107,12 +1107,22 @@ def test_one_count_of_previews_for_all_letters(ws_a: Workspace) -> None:
     """Each preview masks a letter: another letter does not start a new count."""
     external_with_consent(ws_a)
     client = _client(admin_of(ws_a))
-    first, second = _letter(ws_a), _letter(ws_a)
+    first = _letter(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        second = Document.objects.create(
+            workspace=ws_a,
+            client_id=uuid.uuid4(),
+            page_count=1,
+            ocr_text=LETTER,
+            status="needs_review",
+        )
 
     codes = [client.get(_preview_url(ws_a, first.id)).status_code for _ in range(60)]
 
     assert set(codes) == {200}
     assert client.get(_preview_url(ws_a, second.id)).status_code == 429
+    # The second letter itself is there to read: only the count refuses it.
+    assert client.get(f"/api/v1/workspaces/{ws_a.id}/documents/{second.id}").status_code == 200
 
 
 @pytest.mark.parametrize(
