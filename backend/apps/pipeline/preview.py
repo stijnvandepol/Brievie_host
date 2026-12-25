@@ -84,8 +84,6 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     if row is None or mode not in (AISettings.Mode.EXTERNAL, AISettings.Mode.LOCAL):
         # Also a stored mode nobody knows: nothing is sent then.
         return RequestPreview(mode=AISettings.Mode.OFF, preset=preset, kept=AI_OFF)
-    if row.paused:
-        return RequestPreview(mode=mode, preset=preset, kept=PAUSED)
     if mode == AISettings.Mode.EXTERNAL and row.consented_base_url != row.base_url:
         return RequestPreview(mode=mode, preset=preset, kept=NO_CONSENT)
     if mode == AISettings.Mode.LOCAL and settings_service.is_cloud_model(row.model):
@@ -95,6 +93,9 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     kept = exclusion(document, outside=mode == AISettings.Mode.EXTERNAL)
     if kept is not None:
         return RequestPreview(mode=mode, preset=preset, kept=str(kept))
+    if row.paused:
+        # Last: a letter that would not go without the pause either keeps its own reason.
+        return RequestPreview(mode=mode, preset=preset, kept=PAUSED)
     text = load_text(document)
     persons = active_persons()
     senders = known_senders(workspace_id, membership.user_id, today=today)

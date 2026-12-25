@@ -6,7 +6,7 @@ import json
 import re
 import socket
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from types import MappingProxyType
 from urllib.parse import urlsplit
@@ -305,6 +305,7 @@ def configure(
     consent: bool = False,
     consent_address: str | None = None,
     consent_fingerprint: str | None = None,
+    agreed: "Choice | None" = None,
 ) -> AISettings:
     """Set the workspace's AI mode and record the decision. Needs the workspace's RLS context.
 
@@ -315,7 +316,8 @@ def configure(
     address the actor agreed to (the API); that counts for exactly that address.
     `consent_fingerprint` (of the notice that was read) that no longer fits what would be
     agreed to raises `ConsentRequiredError` too, and so does a consent with "" (see
-    `_check_fingerprint`).
+    `_check_fingerprint`). `agreed`: the choice the notice named, when the caller stores it in
+    the same transaction after this; the consent's history then names it, not the stored one.
 
     Leaving the own network, also by switching AI off, with `strict` stored switches the
     label names off (`moved_to`). Switching AI off ends a pause; another service or model
@@ -407,6 +409,7 @@ def configure(
                 workspace_id, actor, {"category": "label_names", "on": chosen.label_names}
             )
         if event is not None:
+            told = agreed or _privacy_of(settings).chosen()
             AIConsentEvent.objects.create(
                 workspace_id=workspace_id,
                 event=event,
@@ -417,14 +420,8 @@ def configure(
                 notice_version=(
                     EXTERNAL_NOTICE_VERSION if event == AIConsentEvent.Event.GRANTED else 0
                 ),
-                preset=(
-                    _privacy_of(settings).preset if event == AIConsentEvent.Event.GRANTED else ""
-                ),
-                shared=(
-                    sorted(_privacy_of(settings).shared())
-                    if event == AIConsentEvent.Event.GRANTED
-                    else []
-                ),
+                preset=told.preset if event == AIConsentEvent.Event.GRANTED else "",
+                shared=(sorted(told.shared()) if event == AIConsentEvent.Event.GRANTED else []),
                 actor_id=actor.user_id,
                 actor_label=actor.label,
             )
@@ -1127,6 +1124,14 @@ def configure_with_privacy(
 
         # The fingerprint is of the end state, so the last step checks it.
         choice_last = bool(preset) and (before.applies or mode != AISettings.Mode.EXTERNAL)
+        agreed: Choice | None = None
+        if choice_last:
+            agreed = Choice(
+                preset,
+                _checked_categories(preset, before.categories),
+                choose_label_names(before, preset, None),
+                before.tasks,
+            )
         if preset and not choice_last:
             choose(False, None)
         configure(
@@ -1139,6 +1144,7 @@ def configure_with_privacy(
             actor=actor,
             consent=asked.needs_consent and not asked.choice_only,
             consent_fingerprint=None if choice_last else asked.fingerprint,
+            agreed=agreed,
         )
         if choice_last:
             choose(asked.needs_consent, asked.fingerprint)
@@ -1701,6 +1707,30 @@ _SENDING_MODES = frozenset({AISettings.Mode.EXTERNAL.value, AISettings.Mode.LOCA
 
 
 @dataclass(frozen=True)
+class Service:
+    """The stored service a provider is made from. The sealed key is another one after every
+    save of a key, so two equal services mean the same address, model and key."""
+
+    mode: str
+    api: str
+    base_url: str
+    model: str
+    key_sealed: bytes = field(repr=False)
+
+
+def _service_of(row: AISettings | None) -> Service | None:
+    if row is None:
+        return None
+    return Service(row.mode, row.api, row.base_url, row.model, bytes(row.api_key_sealed or b""))
+
+
+def stored_service(workspace_id: UUID) -> Service | None:
+    """The service as stored now; None without a settings row. Needs the workspace's RLS
+    context."""
+    return _service_of(AISettings.objects.filter(workspace_id=workspace_id).first())
+
+
+@dataclass(frozen=True)
 class SendState:
     """What the stored settings say about sending a letter to `provider` right now."""
 
@@ -1715,6 +1745,8 @@ class SendState:
     policy: MaskPolicy
     tasks: frozenset[str]
     shared: tuple[str, ...]
+    # The service these settings are of.
+    service: Service | None = None
 
 
 def send_state(workspace_id: UUID, provider: LLMProvider) -> SendState | None:
@@ -1751,6 +1783,7 @@ def _send_state(row: AISettings | None, *, outside: bool, notice_version: int) -
         policy=now.policy,
         tasks=now.tasks,
         shared=now.shared,
+        service=_service_of(row),
     )
 
 

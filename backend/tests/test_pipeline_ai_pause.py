@@ -556,6 +556,18 @@ def test_the_preview_says_paused(ws_a: Workspace) -> None:
     assert (body["text"], body["persons"], body["labels"]) == ("", [], [])
 
 
+def test_the_preview_of_a_letter_kept_anyway_gives_its_own_reason(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    document = make_document(
+        ws_a, scanned_by_id=admin_of(ws_a).id, status="needs_review", never_to_ai=True
+    )
+    _pause(ws_a)
+
+    body = _client(admin_of(ws_a)).get(f"{documents_url(ws_a.id)}/{document.id}/ai-preview").json()
+
+    assert (body["sends"], body["kept"]) == (False, "excluded_flag")
+
+
 def test_status_tells_every_member_and_an_invitee(ws_a: Workspace, settings: Settings) -> None:
     settings.BRIEVIE_PUBLIC_URLS = ["https://brievie.local"]
     external_with_consent(ws_a)

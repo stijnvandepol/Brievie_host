@@ -104,10 +104,12 @@ def list_ai_suppliers(request: HttpRequest, workspace_id: UUID) -> list[AiSuppli
     response={
         200: AiSettingsPreviewOut,
         404: ErrorOut,
+        429: ErrorOut,
         **SESSION_WRITE_ERRORS,
         **BODY_ERRORS,
     },
     auth=session_auth,
+    throttle=CallerThrottle("ai_settings_preview", "60/10m"),
     operation_id="previewAiSettings",
     description=(
         "Check AI settings without saving them. Web session only: a bearer token answers "
@@ -468,10 +470,12 @@ def update_ai_privacy(
     response={
         200: AiSettingsPreviewOut,
         404: ErrorOut,
+        429: ErrorOut,
         **SESSION_WRITE_ERRORS,
         **BODY_ERRORS,
     },
     auth=session_auth,
+    throttle=CallerThrottle("ai_privacy_preview", "60/10m"),
     operation_id="previewAiPrivacyChange",
     description=(
         "What saving a change would ask, without saving it. With `preset`: the same body as "
@@ -703,7 +707,8 @@ def preview_ai_privacy_sample(
     "/workspaces/{workspace_id}/documents/{document_id}/ai-preview",
     response={200: AiRequestPreviewOut, 404: ErrorOut, 429: ErrorOut, **AUTH_ERRORS},
     auth=session_auth,
-    throttle=CallerThrottle("ai_request_preview", "60/10m"),
+    # One count for all letters: masking one takes real work.
+    throttle=CallerThrottle("ai_request_preview", "60/10m", per_path=False),
     operation_id="previewAiRequest",
     description=(
         '"Wat ziet de AI?": what the workspace\'s AI service would get for this letter now, '

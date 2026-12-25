@@ -103,6 +103,7 @@ def facts_answer(letter_date: str, date_quote: str, amount: str, amount_quote: s
                 "zekerheid": 0.95,
             },
             "op_naam_van": [],
+            "nieuwe_personen": [],
             "labels": [],
         }
     )

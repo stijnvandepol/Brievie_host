@@ -28,9 +28,9 @@ from apps.people.models import Person
 from apps.pipeline import plain_reading, send_log
 from apps.pipeline.autopilot import apply_open_proposals, decide_confirmation
 from apps.pipeline.choices import AI_TASKS, CONFIRM_TASKS, ExtractionRequest, aliased
-from apps.pipeline.errors import PermanentError, PipelineError
+from apps.pipeline.errors import PermanentError, PipelineError, PostponedError
 from apps.pipeline.exclusions import exclusion
-from apps.pipeline.models import AIRequestLog
+from apps.pipeline.models import AIRequestLog, AISettings
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, parse_answer, prepare
 from apps.pipeline.persons import active_persons, every_person
 from apps.pipeline.providers import LLMProvider
@@ -38,10 +38,13 @@ from apps.pipeline.schema import ExtractionPayload
 from apps.pipeline.settings_service import (
     PAUSED,
     SendState,
+    Service,
+    ai_mode,
     autopilot_in_force,
     is_paused,
     provider_for,
     send_state,
+    stored_service,
 )
 from apps.pipeline.validation import (
     ValidatedChoice,
@@ -68,6 +71,10 @@ ProviderFactory = Callable[[UUID], LLMProvider | None]
 KNOWN_SENDERS_MAX = 2000
 KNOWN_SENDERS_YEARS = 2
 
+# How often one request is made: when what it was made from changed meanwhile it is made once
+# more, and a second change postpones the letter.
+MAX_BUILDS = 2
+
 
 def run_pipeline(
     workspace_id: UUID,
@@ -82,6 +89,9 @@ def run_pipeline(
     open while the AI call runs. A letter kept from the AI (`apps.pipeline.exclusions`)
     is read as with AI off; every reading with AI on leaves one send log row. While the AI is
     paused a letter is read as with AI off too, without a row (`Document.ai_kept_reason`).
+
+    Raises `PostponedError` when the settings keep changing while the request is made: the job
+    starts again with what is stored then.
     """
     started = time.monotonic()
     day = today()
@@ -97,26 +107,10 @@ def run_pipeline(
             )
             return
         text = load_text(document)
-        provider = provider_factory(workspace_id)
-        sending = send_state(workspace_id, provider) if provider is not None else None
         persons = active_persons()
-        # Whom the masker must know (archived persons too); read here, under the RLS context.
-        masked_persons = every_person()
-        # The senders `strict` masks: every settled one of the workspace, also for a letter
-        # from the scan folder (no scanner) or a scanner who cannot see them.
-        masked_senders = senders_to_mask(today=day)
-        # Why the letter is kept from the AI service (decided under the row lock), or the
-        # request before masking; neither when AI is off.
-        kept: AIRequestLog.Outcome | None = None
-        request: ExtractionRequest | None = None
-        if provider is not None and sending is not None:
-            kept = exclusion(document, outside=sending.outside)
-            if kept is None:
-                request = ExtractionRequest(
-                    text,
-                    *aliased(_as_choices(persons), ai_labels()),
-                    summary_language=_summary_language(workspace_id),
-                )
+        # What the AI service would be asked, or why the letter is kept from it; None when AI
+        # is off.
+        reading = _read_for_ai(document, provider_factory, today=day)
         own_names = [name for person in persons for name in person.names]
         own_names.append(_workspace_name(workspace_id))
         scanner_id = document.scanned_by_id
@@ -129,23 +123,18 @@ def run_pipeline(
         with workspace_context(workspace_id, actor=scanner_id):
             known = known_senders(workspace_id, scanner_id, today=day)
 
-    answer: _Answer | None = None
-    if provider is not None and sending is not None:
-        if kept is not None:
-            _record_kept(workspace_id, document_id, provider, sending, kept)
-        elif request is not None:
-            letter = Letter(
-                request,
-                known_entities(
-                    text,
-                    masked_persons,
-                    masked_senders.shared,
-                    uncounted_senders=masked_senders.private_only,
-                ),
-            )
-            answer = _ask(workspace_id, document_id, provider, letter)
+    asked: _Answer | AIRequestLog.Outcome | None = None
+    if reading is not None:
+        asked = _ask(
+            workspace_id,
+            document_id,
+            reading,
+            lambda: _read_again(workspace_id, document_id, provider_factory, today=day),
+        )
+    answer = asked if isinstance(asked, _Answer) else None
+    kept = asked if isinstance(asked, Outcome) else None
     # Who read the letter: the AI service, or nobody (plain reading), as with AI off.
-    reader = provider if answer is not None else None
+    reader = answer.provider if answer is not None else None
 
     values: list[ValidatedValue] = []
     choices: list[ValidatedChoice] = []
@@ -154,6 +143,7 @@ def run_pipeline(
     if answer is not None:
         # The answer's tags are restored: every check reads the letter's own words. The
         # picks are judged against the lists as they were sent.
+        text = answer.text
         values = validate(answer.payload, text, today=day)
         choices, dropped = validate_choices(answer.payload, text, answer.request)
         new_names = validate_new_names(answer.payload, text)
@@ -171,7 +161,7 @@ def run_pipeline(
         else:
             store_proposals(document, values, plain_reading.PROVIDER, "")
         # Saved at once: what follows may reload the letter, or end in a confirm.
-        document.ai_kept_reason = _kept_reason(workspace_id, answered=reader is not None)
+        document.ai_kept_reason = _kept_reason(document, answered=reader is not None, kept=kept)
         document.save(update_fields=["ai_kept_reason", "updated_at"])
         # Before the autopilot: an open duplicate pair (or a check that failed) stops the
         # AI's confirm, so a letter scanned twice never gets its tasks twice.
@@ -366,10 +356,13 @@ def load_text(document: Document) -> str:
 class _Answer:
     """The service's answer, its tags restored, and the request as it was sent: its person
     and label lists are what a pick is checked against. `left_out` > 0 means the answer is
-    not whole: the autopilot never confirms it."""
+    not whole: the autopilot never confirms it. `provider`: who answered; `text`: the letter
+    it was asked about, before masking."""
 
     payload: ExtractionPayload
     request: ExtractionRequest = field(repr=False)
+    provider: LLMProvider
+    text: str = field(repr=False)
     # How many strings held a code that was not sent (each became "" or its list item went).
     left_out: int = 0
 
@@ -377,7 +370,8 @@ class _Answer:
 def _confirmable_payload(document_id: UUID, answer: _Answer | None) -> ExtractionPayload | None:
     """The AI's answer when it may be confirmed automatically, else None: the request asked for
     all of `CONFIRM_TASKS`, and the answer came back whole (none of its values held a code that
-    was never sent)."""
+    was never sent, and it says whether the letter is for somebody nobody knows: without that
+    field nobody can tell that there is no such person)."""
     if answer is None:
         return None
     not_asked = [task for task in AI_TASKS if task in CONFIRM_TASKS - answer.request.tasks]
@@ -395,118 +389,244 @@ def _confirmable_payload(document_id: UUID, answer: _Answer | None) -> Extractio
             answer.left_out,
         )
         return None
+    if "new_persons" not in answer.payload.model_fields_set:
+        logger.info(
+            "Document %s not confirmed by AI: its answer does not say who else it is for",
+            document_id,
+        )
+        return None
     return answer.payload
 
 
-def _kept_reason(workspace_id: UUID, *, answered: bool) -> str:
+def _kept_reason(document: Document, *, answered: bool, kept: AIRequestLog.Outcome | None) -> str:
     """The letter's `ai_kept_reason`: `paused` when no answer of the AI came and the workspace
-    is paused now, else ""."""
-    return PAUSED if not answered and is_paused(workspace_id) else ""
+    is paused now, else "". A letter that would not have gone without the pause either (`kept`,
+    or `exclusion` says so now) has no reason, as without a pause."""
+    workspace_id = document.workspace_id
+    if answered or kept is not None or not is_paused(workspace_id):
+        return ""
+    outside = ai_mode(workspace_id) != AISettings.Mode.LOCAL
+    return PAUSED if exclusion(document, outside=outside) is None else ""
 
 
-def _may_send(
-    workspace_id: UUID, document_id: UUID, provider: LLMProvider
-) -> tuple[SendState, AIRequestLog.Outcome | None] | None:
-    """Checked just before each request, in a short transaction with the letter locked:
-    who sees a letter, its flag and labels, the rules and the AI settings (off, paused, another
-    mode, consent gone, another privacy preset or task) can all change while an earlier step or
-    attempt runs. None: send nothing and log nothing (the letter is no longer processing,
-    or AI is off or paused now); else the settings in force and why the letter is kept, or None when
-    it may go."""
+class SendersToMask(NamedTuple):
+    """The senders `strict` masks: `shared` of letters every member may know of, and
+    `private_only` known only from private letters (masked, never counted)."""
+
+    shared: list[str]
+    private_only: list[str]
+
+
+@dataclass(frozen=True)
+class _Reading:
+    """Everything a request to the AI service is made from, read at one moment with the letter
+    locked. `kept`: why the letter may not go; then the rest says only which service it would
+    have been."""
+
+    provider: LLMProvider
+    # The service as stored just before `provider` was made from it.
+    service: Service | None
+    sending: SendState
+    kept: AIRequestLog.Outcome | None
+    request: ExtractionRequest = field(repr=False)
+    # Whom the masker must know (archived persons too).
+    persons: frozenset[PersonNames] = field(repr=False)
+    senders: SendersToMask = field(repr=False)
+
+    def letter(self) -> Letter:
+        text = self.request.text
+        persons = sorted(self.persons, key=lambda person: str(person.person_id))
+        return Letter(
+            self.request,
+            known_entities(
+                text, persons, self.senders.shared, uncounted_senders=self.senders.private_only
+            ),
+        )
+
+    def still_holds(self, now: "_Reading") -> bool:
+        """Whether a request made from this reading, and its provider, are what `now` would
+        give: the same service and key, privacy, tasks and notice, the same letter text,
+        language, persons and labels, and under `strict` no sender that was not known yet (one
+        that is gone is masked for nothing)."""
+        return (
+            now.sending == self.sending
+            and now.sending.service == self.service
+            and now.request == self.request
+            and now.persons == self.persons
+            and not (self.sending.policy.strict and self._misses_a_sender(now))
+        )
+
+    def _misses_a_sender(self, now: "_Reading") -> bool:
+        return not (
+            set(now.senders.shared) <= set(self.senders.shared)
+            and set(now.senders.private_only) <= set(self.senders.private_only)
+        )
+
+
+def _read_for_ai(
+    document: Document, provider_factory: ProviderFactory, *, today: date
+) -> _Reading | None:
+    """What the AI service would be asked about `document` now, or None when AI is off or
+    paused, or has no consent in force. The caller holds the letter's row lock, as the system."""
+    workspace_id = document.workspace_id
+    service = stored_service(workspace_id)
+    provider = provider_factory(workspace_id)
+    sending = send_state(workspace_id, provider) if provider is not None else None
+    if provider is None or sending is None:
+        return None
+    return _Reading(
+        provider=provider,
+        service=service,
+        sending=sending,
+        kept=exclusion(document, outside=sending.outside),
+        request=ExtractionRequest(
+            load_text(document),
+            *aliased(_as_choices(active_persons()), ai_labels()),
+            summary_language=_summary_language(workspace_id),
+        ),
+        persons=frozenset(every_person()),
+        # Every settled sender of the workspace, also for a letter from the scan folder (no
+        # scanner) or a scanner who cannot see them.
+        senders=senders_to_mask(today=today),
+    )
+
+
+def _read_again(
+    workspace_id: UUID, document_id: UUID, provider_factory: ProviderFactory, *, today: date
+) -> _Reading | None:
+    """The check right before each request, in a short transaction with the letter locked: who
+    sees a letter, its flag and labels, the rules, the persons and the AI settings can all
+    change while the request is made or an earlier one runs. None: send nothing and log nothing
+    (the letter is no longer processing, or AI is off or paused now)."""
     with workspace_context(workspace_id, actor=SYSTEM):
         current = _lock_processing(document_id)
         if current is None:
             return None
-        sending = send_state(workspace_id, provider)
-        if sending is None:
-            return None
-        return sending, exclusion(current, outside=sending.outside)
+        return _read_for_ai(current, provider_factory, today=today)
 
 
 def _record_kept(
     workspace_id: UUID,
     document_id: UUID,
-    provider: LLMProvider,
-    sending: SendState,
+    reading: _Reading,
     kept: AIRequestLog.Outcome,
     counts: Mapping[str, int] | None = None,
 ) -> None:
     send_log.record(
         workspace_id,
         document_id,
-        provider=provider,
-        notice_version=sending.notice_version,
+        provider=reading.provider,
+        notice_version=reading.sending.notice_version,
         outcome=kept,
-        preset=sending.preset,
+        preset=reading.sending.preset,
         counts=counts,
     )
     logger.info("Document %s kept from the AI: %s", document_id, kept)
 
 
-def _prepare_guarded(letter: Letter, sending: SendState) -> Outgoing | None:
+def _prepare_guarded(reading: _Reading) -> Outgoing | None:
     """The request under the privacy and the tasks in force, or None when masking or the guard
     failed: then nothing is sent (fail closed)."""
+    sending = reading.sending
     try:
-        return prepare(letter, sending.preset, sending.policy, sending.tasks)
+        return prepare(reading.letter(), sending.preset, sending.policy, sending.tasks)
     except Exception as exc:  # noqa: BLE001 - nothing leaves when the masker fails
         # The type only: an exception message may quote the letter.
         logger.error("Unexpected %s while masking a letter for the AI", type(exc).__name__)
         return None
 
 
-def _ask(
-    workspace_id: UUID, document_id: UUID, provider: LLMProvider, letter: Letter
-) -> _Answer | None:
-    """Ask the AI service about the letter and parse its answer, one more try when the
-    answer is unusable; None when nothing usable comes of it without an error.
+def _another_service(before: Service | None, after: Service | None) -> bool:
+    """Whether the workspace moved to another address or mode (another model at the same
+    address is the same service)."""
+    if before is None or after is None:
+        return before is not after
+    return (before.mode, before.base_url) != (after.mode, after.base_url)
 
-    Before each try `_may_send` checks again (no transaction is open during the request),
-    and the request is made for the privacy and the tasks in force then (`outgoing.prepare`):
-    when the last guard still finds something, nothing is sent (`blocked_by_guard`). The
-    answer's tags are restored before the schema is checked. One send log row per request
+
+def _last_check(
+    workspace_id: UUID,
+    document_id: UUID,
+    reading: _Reading,
+    outgoing: Outgoing | None,
+    read_again: Callable[[], _Reading | None],
+    *,
+    left: bool,
+) -> tuple[_Reading, Outgoing] | AIRequestLog.Outcome | None:
+    """What may go to the service now: `outgoing` when everything it was made from is still so
+    (`_Reading.still_holds`), else the request made anew from what is stored now, checked again;
+    when that changed too, `PostponedError`. Or the reason the letter is kept, or None when
+    nothing goes without a reason to log. `left`: its text already went out once, so it goes to
+    no other service, and being kept adds no log row (the first row says the text did leave)."""
+    for build in range(1, MAX_BUILDS + 1):
+        now = read_again()
+        if now is None:
+            return None
+        if now.kept is not None:
+            if not left:
+                _record_kept(workspace_id, document_id, now, now.kept)
+            return now.kept
+        if reading.still_holds(now):
+            if outgoing is not None and not outgoing.blocked:
+                return reading, outgoing
+            if not left:
+                found = outgoing.found_counts() if outgoing is not None else {}
+                _record_kept(workspace_id, document_id, reading, Outcome.BLOCKED_BY_GUARD, found)
+            return Outcome.BLOCKED_BY_GUARD
+        if left and _another_service(reading.service, now.service):
+            return None
+        if build < MAX_BUILDS:
+            reading, outgoing = now, _prepare_guarded(now)
+    logger.info("Document %s postponed: the AI settings keep changing", document_id)
+    raise PostponedError("ai_settings_changing")
+
+
+def _ask(
+    workspace_id: UUID,
+    document_id: UUID,
+    reading: _Reading,
+    read_again: Callable[[], _Reading | None],
+) -> _Answer | AIRequestLog.Outcome | None:
+    """Ask the AI service about the letter and parse its answer, one more try when the
+    answer is unusable. Else the reason the letter was kept from it, or None when nothing
+    usable comes of it without an error (AI is off or paused now, or the letter is gone).
+
+    Masking can take a while, so the last thing before each request is `_last_check` (no
+    transaction is open while masking or during the request); the provider that is asked was
+    made from the same state as the request. When the last guard still finds something, nothing
+    is sent (`blocked_by_guard`).
+
+    The answer's tags are restored before the schema is checked. One send log row per request
     that left, with the preset, counts and notice of that request: `sent`, or `failed` when
     no usable answer came (also for the first of two tries); the error is raised again for
     the job, unless the AI was paused meanwhile (`_paused_meanwhile`): then None. A letter
-    kept before anything left gets one row with the reason; a second try that may not go adds
-    none, since the first row says the text did leave."""
-    outgoing: Outgoing | None = None
-    left = False
-    for _attempt in range(2):
-        allowed = _may_send(workspace_id, document_id, provider)
-        if allowed is None:
-            return None
-        sending, kept = allowed
-        if kept is not None:
-            if not left:
-                _record_kept(workspace_id, document_id, provider, sending, kept)
-            return None
-        if outgoing is None or (outgoing.preset, outgoing.policy, outgoing.tasks) != (
-            sending.preset,
-            sending.policy,
-            sending.tasks,
-        ):
-            outgoing = _prepare_guarded(letter, sending)
-        if outgoing is None or outgoing.blocked:
-            if not left:
-                found = outgoing.found_counts() if outgoing is not None else {}
-                _record_kept(
-                    workspace_id, document_id, provider, sending, Outcome.BLOCKED_BY_GUARD, found
-                )
-            return None
+    kept before anything left gets one row with the reason."""
+    if reading.kept is not None:
+        _record_kept(workspace_id, document_id, reading, reading.kept)
+        return reading.kept
+    outgoing = _prepare_guarded(reading)
+    for attempt in range(2):
+        checked = _last_check(
+            workspace_id, document_id, reading, outgoing, read_again, left=attempt > 0
+        )
+        if not isinstance(checked, tuple):
+            return checked
+        reading, request = checked
+        outgoing = request
+        provider, sending = reading.provider, reading.sending
         try:
-            raw = provider.extract(outgoing.request)
+            raw = provider.extract(request.request)
         except Exception as error:
-            _record(workspace_id, document_id, provider, sending, outgoing, failed=True)
+            _record(workspace_id, document_id, provider, sending, request, failed=True)
             # Only a known failure of the service: a bug stays visible, paused or not.
             if isinstance(error, PipelineError) and _paused_meanwhile(
                 workspace_id, document_id, error.code
             ):
                 return None
             raise
-        left = True
-        parsed = parse_answer(raw, outgoing.tag_map, outgoing.request.tasks)
+        parsed = parse_answer(raw, request.tag_map, request.request.tasks)
         # An unusable answer repeats the letter, so it is neither logged nor passed on.
-        _record(workspace_id, document_id, provider, sending, outgoing, failed=parsed is None)
+        _record(workspace_id, document_id, provider, sending, request, failed=parsed is None)
         if parsed is None:
             continue
         if parsed.dropped:
@@ -515,7 +635,9 @@ def _ask(
                 document_id,
                 parsed.dropped,
             )
-        return _Answer(parsed.payload, outgoing.request, parsed.dropped)
+        return _Answer(
+            parsed.payload, request.request, provider, reading.request.text, parsed.dropped
+        )
     if _paused_meanwhile(workspace_id, document_id, "ai_invalid_output"):
         return None
     raise PermanentError("ai_invalid_output") from None
@@ -581,14 +703,6 @@ def known_senders(workspace_id: UUID, user_id: UUID, *, today: date) -> list[str
         .order_by("-last", "sender")[:KNOWN_SENDERS_MAX]
     )
     return [str(row["sender"]) for row in rows]
-
-
-class SendersToMask(NamedTuple):
-    """The senders `strict` masks: `shared` of letters every member may know of, and
-    `private_only` known only from private letters (masked, never counted)."""
-
-    shared: list[str]
-    private_only: list[str]
 
 
 def senders_to_mask(*, today: date) -> SendersToMask:

@@ -11,13 +11,19 @@ first leaves out whom the letter does not name under `named_persons_only`. The a
 Labels: a policy with `label_names` off sends none (the AI makes no label picks; rules
 still do). Else they go, except a label whose name holds something the guard
 (`guard.guard_scan`) would stop (a person's name, an IBAN, under `strict` a known sender),
-so the guard does not block the letter on the list. Under `strict` a label whose name the
+so the guard does not block the letter on the list. Nor does a label with an address, a number
+or a contact detail that is a code in this very letter ("Klant 88412907"), however it is
+spaced: beside the code the label would give it away. A policy that masks nothing (`full`, the
+own network) holds no label back.
+
+Under `strict` a label whose name the
 masker would change stays back too: a name after a title ("Mevrouw Hendriks"), which the guard
 does not know, is a code in the letter, so it may not go along in the list either. So does a
-label that holds what is a code in this very letter: one word of a masked person's name
-("Dossier Hendriks" beside "Geachte mevrouw Hendriks"), or a masked address, number and so
-on. And a label with a known sender without its legal form ("Vattenfall" for "Vattenfall
-N.V."), but never one with just a word of a longer sender's name ("Gemeente").
+label with one word of a person's name, in any case: of every person the workspace knows,
+whether the letter names them or not, and of a name masked in this letter ("Dossier Hendriks"
+beside "Geachte mevrouw Hendriks"). And one with the street of a masked address ("Kerkstraat"
+beside "Kerkstraat 12"). And a label with a known sender without its legal form ("Vattenfall"
+for "Vattenfall N.V."), but never one with just a word of a longer sender's name ("Gemeente").
 """
 
 import re
@@ -49,6 +55,11 @@ _LEGAL_FORM = re.compile(
 # without it would keep back every label about "Zorg".
 _LEGAL_PREFIX = re.compile(r"^(?:stichting|vereniging|cooperatie|maatschap) (?=\S+ \S)")
 _MIN_VALUE = 4
+# An address that names no street: the word alone tells nothing.
+_NO_STREET = frozenset({"postbus", "antwoordnummer"})
+# The last word of a street counts on its own too ("Kerkweg" of "Utrecht Kerkweg 12"), from
+# this length.
+_MIN_STREET_WORD = 5
 
 
 def mask_people_list(
@@ -68,37 +79,29 @@ def mask_label_list(
     labels: Sequence[Choice], known: KnownEntities, policy: MaskPolicy, result: MaskResult
 ) -> tuple[Choice, ...]:
     """The label list to send with the letter `result` was made from: none with label names
-    off, else those the guard lets through, and under `strict` only those that hold nothing
-    the masker makes a code, in the label or in the letter."""
+    off, else those the guard lets through that hold no value that is a code in the letter, and
+    under `strict` only those that hold nothing the masker makes a code, in the label or in the
+    letter."""
     if not policy.label_names:
         return ()
-    held_back = _HeldBack(known, result) if policy.strict else None
+    held_back = _HeldBack(known, policy, result)
     return tuple(
         label
         for label in labels
         if guard_scan(label.name, known, policy).total == 0
-        and not (
-            held_back is not None
-            and (
-                mask_text(label.name, known, policy).text != label.name
-                or held_back.found_in(label.name)
-            )
-        )
+        and not (policy.strict and mask_text(label.name, known, policy).text != label.name)
+        and not held_back.found_in(label.name)
     )
 
 
 class _HeldBack:
-    """What a label may not hold under `strict` beside one letter: `phrases` as whole words,
-    `values` (addresses, numbers) however they are spaced."""
+    """What a label may not hold beside one letter: `values` (addresses, numbers) however they
+    are spaced, and under `strict` also `phrases` (names) and `streets` as whole words."""
 
-    def __init__(self, known: KnownEntities, result: MaskResult) -> None:
-        written = [
-            name
-            for person in known.persons
-            if person.person_id in result.named_persons
-            for name in (person.display_name, *person.variants)
-        ]
+    def __init__(self, known: KnownEntities, policy: MaskPolicy, result: MaskResult) -> None:
+        written: list[str] = []
         values: set[str] = set()
+        streets: set[str] = set()
         for tag in result.tag_map.tags():
             match, entry = TAG_PATTERN.fullmatch(tag), result.tag_map.entry(tag)
             if match is None or entry is None:
@@ -108,19 +111,43 @@ class _HeldBack:
                 written += entry.surfaces
             elif kind not in (TagKind.SENDER, TagKind.LITERAL):
                 values.update(_solid(surface) for surface in entry.surfaces)
-        senders = (*known.sender_names, *known.uncounted_senders)
+            if kind is TagKind.ADDRESS:
+                streets.update(*map(_street_names, entry.surfaces))
+        self._values = {value for value in values if len(value) >= _MIN_VALUE}
+        self._phrases: set[str] = set()
+        self._streets: set[str] = set()
+        if not policy.strict:
+            return
+        self._streets = streets
+        for person in known.persons:
+            written += (person.display_name, *person.variants)
         self._phrases = {word for name in written for word in _name_words(name)} | {
             bare
-            for bare in map(without_legal_form, senders)
+            for bare in map(without_legal_form, (*known.sender_names, *known.uncounted_senders))
             if len(bare) >= dictionary.MIN_FORM_LENGTH
         }
-        self._values = {value for value in values if len(value) >= _MIN_VALUE}
 
     def found_in(self, label: str) -> bool:
-        folded, solid = normalise(label), _solid(label)
-        return any(_holds(folded, phrase) for phrase in self._phrases) or any(
-            value in solid for value in self._values
+        folded, solid, spaced = normalise(label), _solid(label), f" {_spaced(label)} "
+        return (
+            any(value in solid for value in self._values)
+            or any(_holds(folded, phrase) for phrase in self._phrases)
+            or any(f" {street} " in spaced for street in self._streets)
         )
+
+
+def _street_names(address: str) -> set[str]:
+    """The street of a masked address without its house number ("kerkstraat" of "Kerkstraat
+    12"), and its last word on its own."""
+    words = _spaced(address).split()
+    end = next((i for i, word in enumerate(words) if i and word[0].isdigit()), len(words))
+    street = words[:end]
+    if not street or street[0] in _NO_STREET:
+        return set()
+    names = {" ".join(street)}
+    if len(street[-1]) >= _MIN_STREET_WORD:
+        names.add(street[-1])
+    return {name for name in names if len(name) >= dictionary.MIN_FORM_LENGTH}
 
 
 def _name_words(name: str) -> list[str]:
@@ -152,6 +179,11 @@ def without_legal_form(name: str) -> str:
 def _solid(text: str) -> str:
     """Letters and digits only, folded: a number or address however it is spaced."""
     return "".join(char for char in normalise(text) if char.isalnum())
+
+
+def _spaced(text: str) -> str:
+    """The words of `text`, folded, with one space between them and no punctuation."""
+    return " ".join("".join(c if c.isalnum() else " " for c in normalise(text)).split())
 
 
 def _holds(text: str, phrase: str) -> bool:

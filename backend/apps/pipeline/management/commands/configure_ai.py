@@ -147,6 +147,13 @@ class Command(BaseCommand):
             summary += f" ({settings.base_url}, model {settings.model})"
         summary += f", privacy {settings.privacy_preset}"
         self.stdout.write(summary)
+        if settings.paused and settings.mode != AISettings.Mode.OFF:
+            self.stdout.write(
+                _(
+                    "De AI staat op pauze. Er gaat geen brief naar de AI. Een beheerder zet "
+                    'de pauze uit op de pagina "AI en privacy".'
+                )
+            )
 
     def _ask_key(self) -> str:
         """The key from the terminal or a pipe; no input at all is a sentence, not a

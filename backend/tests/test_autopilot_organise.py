@@ -73,6 +73,7 @@ class Picking:
                 "samenvatting_b1": "",
                 "acties": [],
                 "factuur": None,
+                "nieuwe_personen": [],
                 "op_naam_van": [
                     {
                         "id": c.alias,

@@ -51,6 +51,7 @@ ANSWER: dict[str, object] = {
         }
     ],
     "factuur": None,
+    "nieuwe_personen": [],
 }
 
 
@@ -943,3 +944,30 @@ def test_without_a_summary_a_letter_is_still_confirmed(ws_a: Workspace) -> None:
 
     done = stored(ws_a, document)
     assert (done.status, done.confirmed_by_ai, done.summary) == (Document.Status.DONE, True, "")
+    assert done.summary_by_ai is False
+
+
+@pytest.mark.parametrize("silent", [True, False])
+def test_an_answer_that_does_not_say_who_else_it_is_for_is_never_confirmed(
+    ws_a: Workspace, silent: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Asked for persons, an answer without `nieuwe_personen` is kept as proposals only: with
+    the field empty (the same answer in the other tests) it is confirmed."""
+    switch_on(ws_a)
+    document = new_document(ws_a)
+    answer = {key: value for key, value in ANSWER.items() if key != "nieuwe_personen"}
+    if not silent:
+        answer["nieuwe_personen"] = []
+
+    with caplog.at_level(logging.INFO):
+        run(ws_a, document, Answering(answer))
+
+    done = stored(ws_a, document)
+    assert done.confirmed_by_ai is not silent
+    assert done.status == (Document.Status.NEEDS_REVIEW if silent else Document.Status.DONE)
+    refusal = (
+        f"Document {document.id} not confirmed by AI: its answer does not say who else it is for"
+    )
+    assert (refusal in caplog.messages) is silent
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert set(done.extractions.values_list("provider", flat=True)) == {"fake"}

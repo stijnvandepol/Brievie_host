@@ -3581,6 +3581,10 @@ msgid "Er is niets veranderd. Iemand heeft de AI-instellingen intussen gewijzigd
 msgstr "Nothing has changed. Someone changed the AI settings in the meantime. Run the command again and read the text again."
 
 #: apps/pipeline/management/commands/configure_ai.py
+msgid "De AI staat op pauze. Er gaat geen brief naar de AI. Een beheerder zet de pauze uit op de pagina \"AI en privacy\"."
+msgstr "AI is paused. No letters go to the AI. An administrator ends the pause on the \"AI and privacy\" page."
+
+#: apps/pipeline/management/commands/configure_ai.py
 #, python-format
 msgid "AI is niet aangezet. Er kwam geen API-sleutel binnen. Zet hem in %(variable)s of typ het commando in een terminal."
 msgstr "AI was not switched on. No API key came in. Put it in %(variable)s or type the command in a terminal."

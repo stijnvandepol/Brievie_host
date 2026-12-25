@@ -49,6 +49,7 @@ def answer(**changes: object) -> str:
             }
         ],
         "factuur": None,
+        "nieuwe_personen": [],
     }
     data.update(changes)
     return json.dumps(data)

@@ -103,6 +103,7 @@ class Reading:
                 "acties": [],
                 "factuur": None,
                 "op_naam_van": [],
+                "nieuwe_personen": [],
                 "labels": [
                     {"id": c.alias, "zekerheid": self.labels[c.name]}
                     for c in request.labels

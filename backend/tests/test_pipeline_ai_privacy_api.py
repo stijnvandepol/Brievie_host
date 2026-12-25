@@ -858,7 +858,46 @@ def test_the_command_moves_to_another_service_with_a_preset(
     with workspace_context(ws_a.id, actor=SYSTEM):
         events = list(AIConsentEvent.objects.order_by("created_at", "id"))
     assert {event.host for event in events[1:]} == {"api.anthropic.com"}
+    # Every row of this agreement names the preset that was agreed to, not the one before it.
+    assert [(event.event, event.preset) for event in events[1:]] == [
+        ("granted", "full"),
+        ("notice_agreed", "full"),
+    ]
+    assert events[1].shared == events[2].shared
     assert (events[-1].event, events[-1].preset) == ("notice_agreed", "full")
+
+
+def test_the_command_moves_to_another_service_with_a_narrower_preset(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BRIEVIE_AI_API_KEY", "nep-sleutel-voor-tests")
+    external_with_consent(ws_a)
+
+    _command(
+        "--workspace", str(ws_a.id), "--mode", "external", "--supplier", "claude",
+        "--privacy", "strict", "--accept-external-ai",
+    )  # fmt: skip
+
+    assert _settings(ws_a).privacy_preset == "strict"
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        granted = AIConsentEvent.objects.get(event="granted", host="api.anthropic.com")
+    assert (granted.preset, granted.shared) == ("strict", ["persons"])
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_the_command_says_that_the_ai_is_paused(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch, paused: bool
+) -> None:
+    monkeypatch.setenv("BRIEVIE_AI_API_KEY", "nep-sleutel-voor-tests")
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(paused=paused)
+
+    on = _command("--workspace", str(ws_a.id), "--mode", "external")
+    off = _command("--workspace", str(ws_a.id), "--mode", "off")
+
+    assert ("De AI staat op pauze. Er gaat geen brief naar de AI." in on) is paused
+    assert "pauze" not in off
 
 
 def test_the_command_asks_agreement_for_full(
@@ -1062,6 +1101,33 @@ def test_a_letter_kept_back_shows_why_and_no_text(ws_a: Workspace) -> None:
         "",
         [],
     )
+
+
+def test_one_count_of_previews_for_all_letters(ws_a: Workspace) -> None:
+    """Each preview masks a letter: another letter does not start a new count."""
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+    first, second = _letter(ws_a), _letter(ws_a)
+
+    codes = [client.get(_preview_url(ws_a, first.id)).status_code for _ in range(60)]
+
+    assert set(codes) == {200}
+    assert client.get(_preview_url(ws_a, second.id)).status_code == 429
+
+
+@pytest.mark.parametrize(
+    ("path", "body"), [("/preview", {"mode": "off"}), ("/privacy/preview", {"persons": False})]
+)
+def test_what_a_change_would_ask_is_throttled(
+    ws_a: Workspace, path: str, body: dict[str, object]
+) -> None:
+    client = _client(admin_of(ws_a))
+
+    codes = [
+        post_json(client, f"/workspaces/{ws_a.id}/ai{path}", body).status_code for _ in range(61)
+    ]
+
+    assert codes == [200] * 60 + [429]
 
 
 def test_with_ai_off_nothing_would_go(ws_a: Workspace) -> None:
