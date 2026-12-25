@@ -38,7 +38,8 @@ _TITLE_WORDS = frozenset(word.rstrip(".") for word in names.TITLE_WORDS - _PARTI
     "mej",
     "gezin",
 }
-_WORD_BREAKS = re.compile(r"[\s.,;:/()\-\u2010-\u2015]+")
+# A word and the break right after it ("" at the end).
+_WORDS = re.compile(r"([^\s.,;:/()\-\u2010-\u2015]+)([\s.,;:/()\-\u2010-\u2015]?)")
 # A legal form at the end of a normalised name ("vattenfall n.v.", "stroomlijn energie bv").
 _LEGAL_FORM = re.compile(
     r"[ ,](?:n\.? ?v|b\.? ?v|v\.? ?o\.? ?f|c\.? ?v|u\.? ?a|b\.? ?a|b\.? ?v\.? ?b\.? ?a|gmbh|ag"
@@ -124,17 +125,21 @@ class _HeldBack:
 
 def _name_words(name: str) -> list[str]:
     """The words of a person's name, folded: no initials, no particles ("van", "de") and no
-    title or household word before it ("Familie de Vries"). The last word is always the name
-    ("Jan de Heer")."""
+    title or household word before it ("Familie de Vries", "Fam. de Vries"); joined by a hyphen
+    such a word is part of the name ("Heer-Jansen"). The last word is always the name ("Jan de
+    Heer")."""
     words = [
-        bare
-        for word in _WORD_BREAKS.split(normalise(name))
+        (bare, after)
+        for word, after in _WORDS.findall(normalise(name))
         if len(bare := word.strip("'\u2019")) >= dictionary.SHORT_FORM_LENGTH
         and not {word, bare} & _PARTICLES
     ]
-    while len(words) > 1 and words[0] in _TITLE_WORDS:
+    while len(words) > 1:
+        first, after = words[0]
+        if first not in _TITLE_WORDS or not (after.isspace() or after == "."):
+            break
         words.pop(0)
-    return words
+    return [word for word, _after in words]
 
 
 def without_legal_form(name: str) -> str:

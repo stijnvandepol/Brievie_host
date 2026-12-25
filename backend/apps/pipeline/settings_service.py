@@ -1134,7 +1134,11 @@ def configure_tasks(
         if names != before.label_names:
             fields.append("privacy_label_names")
         # The row is locked, as in `configure_autopilot`: confirming cannot go on in between.
-        ends_confirm = row.auto_confirm and bool(_confirm_needs(tasks))
+        # Also when the tasks before lacked one (a row changed behind our back): a task that
+        # comes back never starts confirming again.
+        ends_confirm = row.auto_confirm and bool(
+            _confirm_needs(before.tasks) or _confirm_needs(tasks)
+        )
         if ends_confirm:
             row.auto_confirm = False
             fields.append("auto_confirm")

@@ -840,8 +840,10 @@ def _set_task(workspace: Workspace, task: str, on: bool) -> None:
 class _SwitchedOnMeanwhile(Answering):
     """While the service reads, an administrator switches the task and confirming on."""
 
-    def __init__(self, workspace: Workspace, task: str) -> None:
-        super().__init__()
+    def __init__(
+        self, workspace: Workspace, task: str, answer: dict[str, object] | None = None
+    ) -> None:
+        super().__init__(answer)
         self.workspace = workspace
         self.task = task
         self.asked: list[frozenset[str]] = []
@@ -875,6 +877,61 @@ def test_a_letter_asked_without_a_task_is_never_confirmed(
     done = stored(ws_a, document)
     assert done.confirmed_by_ai is not was_off
     assert done.status == (Document.Status.NEEDS_REVIEW if was_off else Document.Status.DONE)
+
+
+# Names no term: nothing in the letter itself says that the AI may have missed a task.
+NO_TERM = "Belastingdienst\nDatum 3 november 2026\nUw aanslag is vastgesteld."
+
+
+@pytest.mark.parametrize("was_off", [True, False])
+def test_a_letter_without_a_term_asked_without_actions_is_never_confirmed(
+    ws_a: Workspace, was_off: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An answer without tasks looks complete here; only the request tells that nobody asked."""
+    switch_on(ws_a)
+    if was_off:
+        _set_task(ws_a, "actions", False)
+    document = new_document(ws_a, NO_TERM)
+    provider = _SwitchedOnMeanwhile(ws_a, "actions", {**ANSWER, "acties": []})
+
+    with caplog.at_level(logging.INFO):
+        run(ws_a, document, provider)
+
+    done = stored(ws_a, document)
+    assert done.confirmed_by_ai is not was_off
+    assert done.status == (Document.Status.NEEDS_REVIEW if was_off else Document.Status.DONE)
+    refusal = f"Document {document.id} not confirmed by AI: it was not asked for actions"
+    assert (refusal in caplog.messages) is was_off
+
+
+class _SwitchedOffMeanwhile(Answering):
+    """While the service reads, an administrator switches the task off."""
+
+    def __init__(self, workspace: Workspace, task: str) -> None:
+        super().__init__()
+        self.workspace = workspace
+        self.task = task
+
+    def extract(self, request: ExtractionRequest) -> str:
+        assert self.task in request.tasks
+        _set_task(self.workspace, self.task, False)
+        return super().extract(request)
+
+
+@pytest.mark.parametrize("task", ["actions", "payment", "persons"])
+def test_a_task_switched_off_while_the_service_reads_stops_the_confirm(
+    ws_a: Workspace, task: str
+) -> None:
+    switch_on(ws_a)
+    document = new_document(ws_a)
+
+    run(ws_a, document, _SwitchedOffMeanwhile(ws_a, task))
+
+    done = stored(ws_a, document)
+    assert (done.status, done.confirmed_by_ai) == (Document.Status.NEEDS_REVIEW, False)
+    # The answer itself is kept, as proposals.
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert set(done.extractions.values_list("provider", flat=True)) == {"fake"}
 
 
 def test_without_a_summary_a_letter_is_still_confirmed(ws_a: Workspace) -> None:

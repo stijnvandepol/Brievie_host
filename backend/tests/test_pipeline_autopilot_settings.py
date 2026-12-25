@@ -340,6 +340,15 @@ def test_a_row_changed_behind_our_back_does_not_confirm(ws_a: Workspace) -> None
             False
         )
 
+        # The task that comes back does not start confirming again: the switch goes off.
+        AISettings.objects.filter(workspace=ws_a).update(auto_confirm=True)
+        written = len(rows(ws_a))
+        set_tasks(ws_a, {"actions": True})
+        state = settings_service.autopilot(ws_a.id)
+        assert (state.confirm, state.confirm_needs) == (False, ())
+        assert settings_service.autopilot_in_force(ws_a.id).confirm is False
+        assert values(ws_a)[written:] == [("ai_auto_confirm", False)]
+
 
 def test_the_notice_says_what_the_user_must_know() -> None:
     notice = settings_service.autopilot_notice()

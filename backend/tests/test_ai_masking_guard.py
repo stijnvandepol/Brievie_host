@@ -348,6 +348,18 @@ def test_a_title_word_that_is_the_surname_stays_back() -> None:
     assert _names_sent(["Dossier heer", "Zorg"], "Beste Jan,", known, STRICT) == {"Zorg"}
 
 
+@pytest.mark.parametrize("known", [False, True])
+def test_a_surname_that_starts_with_a_title_word_keeps_that_word(known: bool) -> None:
+    """ "Heer-Jansen" is one name: "heer" is no title there. After a space or a stop it is."""
+    persons = (KnownPerson(uuid.UUID(int=10), "Heer-Jansen", ("Fam. Heer-Jansen",)),)
+    entities = KnownEntities(persons=persons if known else ())
+    labels = ["Dossier heer", "Zaak jansen", "Post fam", "Zorg"]
+
+    sent = _names_sent(labels, "Geachte mevrouw Heer-Jansen,", entities, STRICT)
+
+    assert sent == {"Post fam", "Zorg"}
+
+
 def test_a_label_with_a_name_from_another_letter_stays() -> None:
     names = ["Hendriks", "Hendriksen"]
 
