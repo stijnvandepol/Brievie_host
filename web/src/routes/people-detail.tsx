@@ -3,8 +3,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 import { Button } from "react-aria-components";
+import { refreshAi } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
 import {
+  aiExclusionsQuery,
   letterStatusCountsQuery,
   meQuery,
   peopleQuery,
@@ -80,6 +82,11 @@ function PersonDetailPage() {
   const [emergency, setEmergency] = useState(false);
   const person = people.data?.find((candidate) => candidate.id === personId);
   const name = person?.display_name ?? "";
+  // Only an administrator deletes somebody, and only without an active account.
+  const exclusions = useQuery({
+    ...aiExclusionsQuery(workspace.id),
+    enabled: isAdmin && person !== undefined && person.state !== "active",
+  });
   usePageTitle(person ? name : t`Mensen`);
 
   const archive = useMutation({
@@ -106,7 +113,10 @@ function PersonDetailPage() {
       { params: { path: { workspace_id: workspace.id, person_id: person.id } } },
     );
     if (!response.ok) throw new ApiFailure(error);
-    await refreshPeople(queryClient, workspace.id);
+    await Promise.all([
+      refreshPeople(queryClient, workspace.id),
+      refreshAi(queryClient, workspace.id),
+    ]);
     await navigate({ to: "/w/$workspaceId/mensen", params: { workspaceId: workspace.id } });
   }
 
@@ -286,6 +296,9 @@ function PersonDetailPage() {
               onConfirm={remove}
             >
               <p>{t`${name} wordt verwijderd. Dit kun je niet ongedaan maken.`}</p>
+              {exclusions.data?.persons.some(({ id }) => id === person.id) ? (
+                <p>{t`Deze persoon staat op Nooit naar AI. Die keuze verdwijnt ook.`}</p>
+              ) : null}
             </ConfirmAction>
           ) : null}
         </div>

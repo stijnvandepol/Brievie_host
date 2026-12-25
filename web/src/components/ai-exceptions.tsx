@@ -1,0 +1,339 @@
+import { t } from "@lingui/core/macro";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
+import { Button } from "react-aria-components";
+import { readAiStatus } from "../api/ai";
+import { aiExclusionsQuery, aiStatusQuery, personsQuery } from "../api/queries";
+import type { components } from "../api/schema";
+import { goingAgain, senderAdded, subjectName, type Target } from "./ai-exception-words";
+import { AiToggle } from "./ai-toggle";
+import { ChangedNote } from "./changed-note";
+import { ConfirmDialog } from "./confirm-dialog";
+import { Icon } from "./icons";
+import { NameAdder } from "./name-adder";
+import { ErrorAlert } from "./page";
+import { Loading } from "./ui";
+import { useExclusionSaves } from "./use-exclusion-saves";
+
+type Status = components["schemas"]["AiStatusOut"];
+type Subject = components["schemas"]["AiExclusionSubjectOut"];
+type Kind = Target["kind"];
+
+const SCAN_FOLDER: Target = { kind: "source", code: "watch_folder" };
+
+/** One of the four rows, with what happened to its last choice. */
+function Row({
+  ref,
+  title,
+  said,
+  error,
+  children,
+}: {
+  ref: Ref<HTMLElement>;
+  title: string;
+  said: string;
+  error: unknown;
+  children: ReactNode;
+}) {
+  const id = useId();
+  return (
+    <section ref={ref} tabIndex={-1} className="ai-part" aria-labelledby={id}>
+      <h3 id={id}>{title}</h3>
+      {children}
+      {/* Always there: a status that appears with its text is not read out everywhere. */}
+      <p role="status" className="muted small ai-saving">
+        {said}
+      </p>
+      <ErrorAlert error={error} />
+    </section>
+  );
+}
+
+/** What a subject is recognised by, folded: hundreds of Dutch words, as plain text. */
+function SubjectWords({ subject }: { subject: Subject }) {
+  const name = subjectName(subject.code);
+  const parts = [
+    { label: t`Eén van deze woorden is genoeg:`, words: subject.words },
+    { label: t`Deze tellen alleen samen met een ander woord:`, words: subject.together },
+    { label: t`Deze tellen niet:`, words: subject.ignored },
+  ];
+  return (
+    <details className="ai-words">
+      <summary className="ai-words-open">{t`Bekijk de woorden over ${name}`}</summary>
+      {parts.map(({ label, words }) =>
+        words.length > 0 ? (
+          <p key={label}>
+            <strong>{label}</strong> <span lang="nl">{words.join(", ")}</span>
+          </p>
+        ) : null,
+      )}
+    </details>
+  );
+}
+
+/** The names on "Nooit naar AI", each with its own button to take it off. */
+function NameList({
+  label,
+  names,
+  onRemove,
+}: {
+  label: string;
+  names: { id: string; name: string }[];
+  onRemove: (item: { id: string; name: string }, button: Element) => void;
+}) {
+  if (names.length === 0) return null;
+  return (
+    <ul className="plain-list ai-names" aria-label={label}>
+      {names.map((item) => {
+        const { id, name } = item;
+        return (
+          <li key={id} className="ai-name">
+            <span>{name}</span>
+            <Button
+              className="button-text"
+              aria-label={t`Haal ${name} van de lijst`}
+              onPress={(event) => onRemove(item, event.target)}
+            >
+              <Icon name="dismiss" />
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The question before letters go again, and the AI as it was when it was put. */
+type Asked = { target: Target; status: Status | undefined; changed: number };
+
+/**
+ * "Nooit naar AI" for an administrator: subjects, persons, senders and the scan folder. What
+ * keeps letters home saves at once. What lets them go again asks first and names the AI they go
+ * to; when that is another one by the time of the yes, it asks again.
+ */
+export function AiExceptions({ workspaceId }: { workspaceId: string }) {
+  const queryClient = useQueryClient();
+  const exclusions = useQuery(aiExclusionsQuery(workspaceId));
+  const status = useQuery(aiStatusQuery(workspaceId));
+  const persons = useQuery(personsQuery(workspaceId));
+  const { save, sending } = useExclusionSaves(workspaceId);
+  const [asked, setAsked] = useState<Asked | null>(null);
+  // Counts closed questions: a yes that still reads the status then must not go on.
+  const closed = useRef(0);
+  const [said, setSaid] = useState<{ kind: Kind; text: string } | null>(null);
+  const [problem, setProblem] = useState<{ kind: Kind; error: unknown } | null>(null);
+  const rows = useRef<Partial<Record<Kind, HTMLElement | null>>>({});
+  // The button that asked: it is gone when its name left the list.
+  const opener = useRef<{ kind: Kind; button: Element } | null>(null);
+  const personsHint = useId();
+  const sendersHint = useId();
+
+  const isAsking = asked !== null;
+  useEffect(() => {
+    if (isAsking || opener.current === null) return;
+    const { kind, button } = opener.current;
+    opener.current = null;
+    // After the closed question handed the focus back to what is no longer there.
+    window.setTimeout(() => {
+      if (!button.isConnected) rows.current[kind]?.focus();
+    }, 0);
+  }, [isAsking]);
+
+  function clear() {
+    setSaid(null);
+    setProblem(null);
+  }
+
+  /** Keeps letters home, at once. Whether it was saved. */
+  async function keep(target: Target): Promise<boolean> {
+    clear();
+    try {
+      const { before, after } = await save(target, true);
+      if (target.kind === "sender") {
+        const text = senderAdded(target.name, before?.senders ?? [], after.senders);
+        setSaid({ kind: "sender", text });
+      } else if (target.kind === "person") {
+        const name = after.persons.find(({ id }) => id === target.id)?.name ?? target.name;
+        setSaid({ kind: "person", text: t`Toegevoegd: ${name}.` });
+      }
+      return true;
+    } catch (error) {
+      setProblem({ kind: target.kind, error });
+      return false;
+    }
+  }
+
+  function ask(target: Target, button?: Element) {
+    clear();
+    opener.current = button ? { kind: target.kind, button } : null;
+    setAsked({ target, status: status.data, changed: 0 });
+  }
+
+  function close() {
+    closed.current += 1;
+    setAsked(null);
+  }
+
+  /** The yes: only for what the question said. */
+  async function letGo() {
+    if (asked === null) return;
+    const round = closed.current;
+    const { target } = asked;
+    const now = await readAiStatus(queryClient, workspaceId);
+    if (closed.current !== round) return;
+    if (goingAgain(target, now) !== goingAgain(target, asked.status)) {
+      setAsked({ target, status: now, changed: asked.changed + 1 });
+      return;
+    }
+    await save(target, false);
+    if (target.kind === "person" || target.kind === "sender") {
+      const { name } = target;
+      setSaid({ kind: target.kind, text: t`Van de lijst gehaald: ${name}.` });
+    }
+    if (closed.current === round) close();
+  }
+
+  if (!exclusions.data) {
+    return exclusions.isError ? <ErrorAlert error={exclusions.error} /> : <Loading />;
+  }
+  const list = exclusions.data;
+
+  /** As pressed while that is saved or asked about, else as stored. */
+  function isOn(kind: Kind, code: string, stored: boolean): boolean {
+    const about = (target: Target) =>
+      target.kind === kind && "code" in target && target.code === code;
+    const pressed = sending.findLast(({ target }) => about(target));
+    if (pressed) return pressed.never;
+    return asked !== null && about(asked.target) ? false : stored;
+  }
+
+  function rowState(kind: Kind) {
+    const isSaving = sending.some(({ target }) => target.kind === kind);
+    return {
+      ref: (element: HTMLElement | null) => {
+        rows.current[kind] = element;
+      },
+      said: isSaving ? t`Bezig met opslaan` : said?.kind === kind ? said.text : "",
+      error: problem?.kind === kind ? problem.error : null,
+    };
+  }
+
+  const subjects = list.subjects.map((subject) => ({
+    ...subject,
+    never: isOn("subject", subject.code, subject.never),
+  }));
+  const goes = (code: string) => subjects.some((item) => item.code === code && !item.never);
+  const listed = new Set(list.persons.map(({ id }) => id));
+  const free = (persons.data ?? [])
+    .filter((person) => !person.archived && !listed.has(person.id))
+    .map((person) => ({ id: person.id, name: person.display_name }));
+  const named = asked?.target.kind === "person" || asked?.target.kind === "sender";
+  const askedName = asked && "name" in asked.target ? asked.target.name : "";
+
+  return (
+    <>
+      <p>
+        {t`Dit geldt voor nieuwe brieven, ook bij een AI op je eigen netwerk. Wat al verstuurd is, haal je niet terug.`}
+      </p>
+      <ErrorAlert error={exclusions.error} />
+
+      <Row title={t`Onderwerpen`} {...rowState("subject")}>
+        {subjects.map((subject) => {
+          const { code } = subject;
+          const name = subjectName(code);
+          const target: Target = { kind: "subject", code };
+          return (
+            <div key={code}>
+              <AiToggle
+                label={t`Nooit naar AI: ${name}`}
+                hint={
+                  code === "justice" ? t`Brievie mist hier ongeveer 1 op de 4 brieven.` : undefined
+                }
+                isSelected={subject.never}
+                onChange={(on) => (on ? void keep(target) : ask(target))}
+              />
+              <SubjectWords subject={subject} />
+            </div>
+          );
+        })}
+        <p>
+          {t`Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven.`}
+        </p>
+        {goes("debt") || goes("justice") ? (
+          <p>
+            {t`Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op.`}
+          </p>
+        ) : null}
+      </Row>
+
+      <Row title={t`Personen`} {...rowState("person")}>
+        <p id={personsHint}>
+          {t`Telt als de naam in de brief staat. Hebben meer mensen hier dezelfde achternaam? Dan telt die alleen met een voorletter erbij. Bij andere brieven kan de naam nog wel meegaan naar de AI, in de lijst met personen.`}
+        </p>
+        <NameList
+          label={t`Personen op Nooit naar AI`}
+          names={list.persons}
+          onRemove={({ id, name }, button) => ask({ kind: "person", id, name }, button)}
+        />
+        <ErrorAlert error={persons.error} />
+        {/* Not before the names are there: what is typed earlier would suggest nobody. */}
+        {persons.data ? (
+          <NameAdder
+            label={t`Persoon toevoegen`}
+            hintId={personsHint}
+            options={free}
+            onPick={({ id, name }) => void keep({ kind: "person", id, name })}
+          />
+        ) : persons.isError ? null : (
+          <Loading />
+        )}
+      </Row>
+
+      <Row title={t`Afzenders`} {...rowState("sender")}>
+        <p id={sendersHint}>{t`Telt als de naam bovenaan de brief staat.`}</p>
+        <NameList
+          label={t`Afzenders op Nooit naar AI`}
+          names={list.senders.map((name) => ({ id: name, name }))}
+          onRemove={({ name }, button) => ask({ kind: "sender", name }, button)}
+        />
+        <NameAdder
+          label={t`Afzender toevoegen`}
+          hintId={sendersHint}
+          options={list.known_senders.map((name) => ({ id: name, name }))}
+          onPick={({ name }) => void keep({ kind: "sender", name })}
+          onType={(name) => keep({ kind: "sender", name })}
+        />
+      </Row>
+
+      <Row title={t`Scanmap`} {...rowState("source")}>
+        <AiToggle
+          label={t`Nooit naar AI: scanmap`}
+          isSelected={isOn("source", "watch_folder", list.scan_folder)}
+          onChange={(on) => (on ? void keep(SCAN_FOLDER) : ask(SCAN_FOLDER))}
+        />
+      </Row>
+
+      <ConfirmDialog
+        isOpen={asked !== null}
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+        title={named ? t`${askedName} van de lijst halen?` : t`Weer naar de AI laten gaan?`}
+        confirmLabel={named ? t`Van de lijst halen` : t`Doorgaan`}
+        tone="primary"
+        closeOnSuccess={false}
+        onConfirm={letGo}
+      >
+        {asked?.changed ? (
+          <ChangedNote key={asked.changed}>
+            {t`De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je doorgaat.`}
+          </ChangedNote>
+        ) : null}
+        <p>
+          {asked ? goingAgain(asked.target, asked.status) : null}
+          {named ? null : <> {t`Doorgaan?`}</>}
+        </p>
+      </ConfirmDialog>
+    </>
+  );
+}

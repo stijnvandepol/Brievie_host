@@ -6,7 +6,8 @@ import { setupServer } from "msw/node";
  * nowhere (the letter page asks on every open), the AI send log is empty, the privacy
  * setting is the default Gemaskeerd and its sample sends nothing worth showing (the AI page
  * asks for these on every open). No letter went to the AI, and the AI does everything it can
- * and is not paused. A test's own handler goes first.
+ * and is not paused. Nothing stands on "Nooit naar AI", and the workspace has no persons (an
+ * administrator's AI page asks for both). A test's own handler goes first.
  */
 export const server = setupServer(
   http.get("*/api/v1/workspaces/:workspaceId/documents/:documentId/deliveries", () =>
@@ -41,6 +42,16 @@ export const server = setupServer(
       differs: [],
     }),
   ),
+  http.get("*/api/v1/workspaces/:workspaceId/ai/exclusions", () =>
+    HttpResponse.json({
+      persons: [],
+      senders: [],
+      subjects: [],
+      scan_folder: false,
+      known_senders: [],
+    }),
+  ),
+  http.get("*/api/v1/workspaces/:workspaceId/persons", () => HttpResponse.json([])),
   http.post("*/api/v1/workspaces/:workspaceId/ai/privacy/sample", () =>
     HttpResponse.json({ mode: "external", preset: "masked", sends: true, kept: "", text: "" }),
   ),

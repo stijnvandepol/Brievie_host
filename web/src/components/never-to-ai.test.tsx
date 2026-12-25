@@ -103,6 +103,31 @@ describe("Niet naar AI on a letter", () => {
     },
   );
 
+  it.each([
+    ["person", "een persoon in deze brief staat op Nooit naar AI"],
+    ["sender", "deze afzender staat op Nooit naar AI"],
+    ["subject_health", "deze brief gaat over gezondheid"],
+    ["subject_debt", "deze brief gaat over schulden"],
+    ["subject_justice", "deze brief gaat over politie of justitie"],
+    ["scan_folder", "deze brief komt uit de scanmap"],
+  ])("tells a member why no AI read it (%s)", async (code, reason) => {
+    server.use(asRole("member"), ...loggedInHandlers(), ...documentHandlers());
+    letterPage({ ...documentDetail, ai_kept_reason: code });
+    renderApp(path);
+    expect(await screen.findByText(`Gelezen zonder AI: ${reason}.`)).toBeVisible();
+  });
+
+  it.each([
+    ["an unknown code", { ai_kept_reason: "later_code" }],
+    ["a failed letter", { ai_kept_reason: "person", status: "failed" }],
+  ])("says nothing of the kind for %s", async (_, letter) => {
+    server.use(...loggedInHandlers(), ...documentHandlers());
+    letterPage({ ...documentDetail, ...letter });
+    renderApp(path);
+    await screen.findByRole("checkbox", { name: "Niet naar AI" });
+    expect(screen.queryByText(/^Gelezen zonder AI/)).not.toBeInTheDocument();
+  });
+
   it("is locked, with the reason, for a member who did not switch it on", async () => {
     server.use(asRole("member"), ...loggedInHandlers(), ...documentHandlers());
     letterPage({ ...flagged, can_switch_off_never_to_ai: false });

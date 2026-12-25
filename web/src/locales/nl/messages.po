@@ -32,6 +32,11 @@ msgstr "(voorstel)"
 msgid "(werkt niet)"
 msgstr "(werkt niet)"
 
+#. placeholder {0}: list.senders.length
+#: src/components/ai-exception-words.ts
+msgid "{0, plural, one {# afzender} other {# afzenders}}"
+msgstr "{0, plural, one {# afzender} other {# afzenders}}"
+
 #. placeholder {0}: data.length
 #: src/components/device-table.tsx
 msgid "{0, plural, one {# apparaat} other {# apparaten}}"
@@ -51,6 +56,11 @@ msgstr "{0, plural, one {# document} other {# documenten}}"
 #: src/routes/labels.tsx
 msgid "{0, plural, one {# label toegevoegd} other {# labels toegevoegd}}"
 msgstr "{0, plural, one {# label toegevoegd} other {# labels toegevoegd}}"
+
+#. placeholder {0}: list.persons.length
+#: src/components/ai-exception-words.ts
+msgid "{0, plural, one {# persoon} other {# personen}}"
+msgstr "{0, plural, one {# persoon} other {# personen}}"
 
 #. placeholder {0}: data?.inbox_days ?? 0
 #: src/routes/inbox.tsx
@@ -147,6 +157,10 @@ msgstr "{actor} namens {onBehalf}"
 msgid "{applied} keer toegepast, {proposed} keer voorgesteld"
 msgstr "{applied} keer toegepast, {proposed} keer voorgesteld"
 
+#: src/components/ai-exceptions.tsx
+msgid "{askedName} van de lijst halen?"
+msgstr "{askedName} van de lijst halen?"
+
 #: src/routes/search.tsx
 msgid "{count, plural, one {# brief geladen, er zijn er meer} other {# brieven geladen, er zijn er meer}}"
 msgstr "{count, plural, one {# brief geladen, er zijn er meer} other {# brieven geladen, er zijn er meer}}"
@@ -154,6 +168,10 @@ msgstr "{count, plural, one {# brief geladen, er zijn er meer} other {# brieven 
 #: src/routes/search.tsx
 msgid "{count, plural, one {# brief gevonden} other {# brieven gevonden}}"
 msgstr "{count, plural, one {# brief gevonden} other {# brieven gevonden}}"
+
+#: src/components/ai-exception-words.ts
+msgid "{count, plural, one {# uitzondering: die brieven gaan niet naar de AI.} other {# uitzonderingen: die brieven gaan niet naar de AI.}}"
+msgstr "{count, plural, one {# uitzondering: die brieven gaan niet naar de AI.} other {# uitzonderingen: die brieven gaan niet naar de AI.}}"
 
 #: src/components/visibility-preview-dialog.tsx
 msgid "{count, plural, one {Dit verandert voor # persoon wat die ziet.} other {Dit verandert voor # mensen wat ze zien.}}"
@@ -210,6 +228,38 @@ msgstr "{length} van {REASON_MAX} tekens, minstens {REASON_MIN}."
 #: src/components/visibility-preview-dialog.tsx
 msgid "{letters, plural, one {Het gaat om # brief die jij kunt lezen.} other {Het gaat om # brieven die jij kunt lezen.}}"
 msgstr "{letters, plural, one {Het gaat om # brief die jij kunt lezen.} other {Het gaat om # brieven die jij kunt lezen.}}"
+
+#: src/components/ai-exception-words.ts
+msgid "{letters} gaan dan na de pauze weer naar {service}."
+msgstr "{letters} gaan dan na de pauze weer naar {service}."
+
+#: src/components/ai-exception-words.ts
+msgid "{letters} gaan dan weer naar {service}, na de pauze en na akkoord."
+msgstr "{letters} gaan dan weer naar {service}, na de pauze en na akkoord."
+
+#: src/components/ai-exception-words.ts
+msgid "{letters} gaan dan weer naar {service}, zodra er akkoord is."
+msgstr "{letters} gaan dan weer naar {service}, zodra er akkoord is."
+
+#: src/components/ai-exception-words.ts
+msgid "{letters} gaan dan weer naar {service}."
+msgstr "{letters} gaan dan weer naar {service}."
+
+#: src/components/ai-exception-words.ts
+msgid "{letters} gaan dan weer naar de AI, na de pauze en zodra er een ander model is gekozen."
+msgstr "{letters} gaan dan weer naar de AI, na de pauze en zodra er een ander model is gekozen."
+
+#: src/components/ai-exception-words.ts
+msgid "{letters} gaan dan weer naar de AI, zodra AI aan staat."
+msgstr "{letters} gaan dan weer naar de AI, zodra AI aan staat."
+
+#: src/components/ai-exception-words.ts
+msgid "{letters} gaan dan weer naar de AI, zodra er een ander model is gekozen."
+msgstr "{letters} gaan dan weer naar de AI, zodra er een ander model is gekozen."
+
+#: src/components/ai-exception-words.ts
+msgid "{letters} gaan dan weer naar de AI."
+msgstr "{letters} gaan dan weer naar de AI."
 
 #: src/components/page.tsx
 msgid "{lingering, plural, one {# blijft liggen} other {# blijven liggen}}"
@@ -848,9 +898,21 @@ msgstr "Afzender"
 msgid "Afzender of titel"
 msgstr "Afzender of titel"
 
+#: src/components/ai-exceptions.tsx
+msgid "Afzender toevoegen"
+msgstr "Afzender toevoegen"
+
 #: src/components/ai-tasks-panel.tsx
 msgid "Afzender, soort en datum"
 msgstr "Afzender, soort en datum"
+
+#: src/components/ai-exceptions.tsx
+msgid "Afzenders"
+msgstr "Afzenders"
+
+#: src/components/ai-exceptions.tsx
+msgid "Afzenders op Nooit naar AI"
+msgstr "Afzenders op Nooit naar AI"
 
 #: src/components/never-to-ai.tsx
 msgid "AI"
@@ -1443,6 +1505,10 @@ msgstr "bekende afzenders"
 msgid "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 msgstr "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 
+#: src/components/ai-exceptions.tsx
+msgid "Bekijk de woorden over {name}"
+msgstr "Bekijk de woorden over {name}"
+
 #: src/routes/search.tsx
 msgid "Bekijk het archief"
 msgstr "Bekijk het archief"
@@ -1612,6 +1678,7 @@ msgstr "Bewaren tot weghalen"
 msgid "Bewaren tot weghalen: {name}"
 msgstr "Bewaren tot weghalen: {name}"
 
+#: src/components/ai-exceptions.tsx
 #: src/components/save-state.tsx
 msgid "Bezig met opslaan"
 msgstr "Bezig met opslaan"
@@ -1965,6 +2032,10 @@ msgstr "Brievie maakt niets tot een code, behalve een BSN dat Brievie herkent."
 msgid "Brievie maakte niets tot een code."
 msgstr "Brievie maakte niets tot een code."
 
+#: src/components/ai-exceptions.tsx
+msgid "Brievie mist hier ongeveer 1 op de 4 brieven."
+msgstr "Brievie mist hier ongeveer 1 op de 4 brieven."
+
 #: src/routes/settings.tsx
 msgid "Brievie past de bewaartermijn toe op de bestaande brieven. Dat kan even duren."
 msgstr "Brievie past de bewaartermijn toe op de bestaande brieven. Dat kan even duren."
@@ -1976,6 +2047,10 @@ msgstr "Brievie start zelf geen tunnel. Je zet zelf een tunnel (zoals Cloudflare
 #: src/routes/visibility.tsx
 msgid "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
 msgstr "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
+
+#: src/components/ai-outgoing.tsx
+msgid "Brievie stuurt deze brief naar geen enkele AI: {reason}. Er gaat niets weg."
+msgstr "Brievie stuurt deze brief naar geen enkele AI: {reason}. Er gaat niets weg."
 
 #: src/components/ai-outgoing.tsx
 msgid "Brievie stuurt deze brief nu niet naar een AI. Er gaat niets weg."
@@ -2036,6 +2111,10 @@ msgstr "Brievie zette een herinnering in Mijn taken: geldig tot {until}"
 #: src/routes/server-external-access.tsx
 msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
 msgstr "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+
+#: src/components/ai-exceptions.tsx
+msgid "Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven."
+msgstr "Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven."
 
 #: src/routes/server-external-access.tsx
 msgid "BRIEVIE_HOSTNAME eindigt op .local. Zo'n naam werkt niet via een VPN. Gebruik voor een VPN een vast IP-adres, of zet BRIEVIE_VPN_HOSTNAME."
@@ -2228,6 +2307,10 @@ msgstr "De afzender"
 msgid "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent."
 msgstr "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent."
 
+#: src/components/ai-exceptions.tsx
+msgid "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je doorgaat."
+msgstr "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je doorgaat."
+
 #: src/components/ai-stand.tsx
 msgid "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je hervat."
 msgstr "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je hervat."
@@ -2235,6 +2318,10 @@ msgstr "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je h
 #: src/components/ai-stand.tsx
 msgid "de AI kiest geen persoon"
 msgstr "de AI kiest geen persoon"
+
+#: src/components/ai-exception-words.ts
+msgid "de AI op je eigen netwerk"
+msgstr "de AI op je eigen netwerk"
 
 #: src/components/ai-outgoing.tsx
 msgid "De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code."
@@ -2396,6 +2483,10 @@ msgstr "De laatste controle vond nog gegevens die niet weg mogen. Daarom stuurt 
 msgid "De laatste gelukte back-up is meer dan anderhalve dag oud. Kijk hieronder wat er misging."
 msgstr "De laatste gelukte back-up is meer dan anderhalve dag oud. Kijk hieronder wat er misging."
 
+#: src/components/ai-kept-panel.tsx
+msgid "De labels kunnen nu niet worden gelezen."
+msgstr "De labels kunnen nu niet worden gelezen."
+
 #: src/components/ai-send-log.tsx
 msgid "de lijst van personen"
 msgstr "de lijst van personen"
@@ -2452,6 +2543,10 @@ msgstr "De regel wordt op al je post toegepast, niet alleen op de nieuwste 500."
 #: src/routes/rule-editor.tsx
 msgid "De regel wordt op al je post toegepast."
 msgstr "De regel wordt op al je post toegepast."
+
+#: src/components/ai-exception-words.ts
+msgid "de scanmap"
+msgstr "de scanmap"
 
 #: src/routes/scan-folder.tsx
 msgid "De scanmap werkt."
@@ -2529,6 +2624,10 @@ msgstr "De uitleg over een deel van je keuze is veranderd. Tot een beheerder de 
 msgid "De uitnodiging is klaar"
 msgstr "De uitnodiging is klaar"
 
+#: src/components/ai-kept-panel.tsx
+msgid "De uitzonderingen kunnen nu niet worden gelezen."
+msgstr "De uitzonderingen kunnen nu niet worden gelezen."
+
 #: src/routes/member-devices.tsx
 msgid "De verloren telefoon kan nog bij de post."
 msgstr "De verloren telefoon kan nog bij de post."
@@ -2558,9 +2657,25 @@ msgstr "Delen"
 msgid "Delen met"
 msgstr "Delen met"
 
+#: src/components/ai-exception-words.ts
+msgid "deze afzender staat op Nooit naar AI"
+msgstr "deze afzender staat op Nooit naar AI"
+
 #: src/routes/scan-folder.tsx
 msgid "Deze bestanden staan in de map 'mislukt'. Zet een bestand terug in de scanmap om het opnieuw te proberen, of haal het weg."
 msgstr "Deze bestanden staan in de map 'mislukt'. Zet een bestand terug in de scanmap om het opnieuw te proberen, of haal het weg."
+
+#: src/components/ai-exception-words.ts
+msgid "deze brief gaat over gezondheid"
+msgstr "deze brief gaat over gezondheid"
+
+#: src/components/ai-exception-words.ts
+msgid "deze brief gaat over politie of justitie"
+msgstr "deze brief gaat over politie of justitie"
+
+#: src/components/ai-exception-words.ts
+msgid "deze brief gaat over schulden"
+msgstr "deze brief gaat over schulden"
 
 #: src/components/ai-outgoing.tsx
 msgid "Deze brief heeft een label dat op Nooit naar AI staat, of krijgt zo'n label van een regel. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg."
@@ -2593,6 +2708,10 @@ msgstr "Deze brief is privé. In Paperless ziet iedereen met toegang hem."
 #: src/components/suggestion-list.tsx
 msgid "Deze brief is voor {name}. Die persoon staat nog niet in Brievie."
 msgstr "Deze brief is voor {name}. Die persoon staat nog niet in Brievie."
+
+#: src/components/ai-exception-words.ts
+msgid "deze brief komt uit de scanmap"
+msgstr "deze brief komt uit de scanmap"
 
 #: src/components/document-history.tsx
 msgid "Deze brief kon niet privé worden: dan zou niemand hem kunnen lezen. Hij is zichtbaar gebleven."
@@ -2656,6 +2775,10 @@ msgstr "Deze map hoort bij een andere werkruimte op deze server. Kies een andere
 msgid "Deze pagina bestaat niet."
 msgstr "Deze pagina bestaat niet."
 
+#: src/routes/people-detail.tsx
+msgid "Deze persoon staat op Nooit naar AI. Die keuze verdwijnt ook."
+msgstr "Deze persoon staat op Nooit naar AI. Die keuze verdwijnt ook."
+
 #: src/routes/rule-editor.tsx
 msgid "Deze regel bestaat niet (meer)."
 msgstr "Deze regel bestaat niet (meer)."
@@ -2667,6 +2790,14 @@ msgstr "Deze server heeft geen scanmap. Vraag de serverbeheerder om er een in te
 #: src/components/handle-dialog.tsx
 msgid "Deze taken worden afgevinkt:"
 msgstr "Deze taken worden afgevinkt:"
+
+#: src/components/ai-exceptions.tsx
+msgid "Deze tellen alleen samen met een ander woord:"
+msgstr "Deze tellen alleen samen met een ander woord:"
+
+#: src/components/ai-exceptions.tsx
+msgid "Deze tellen niet:"
+msgstr "Deze tellen niet:"
 
 #: src/routes/duplicate.tsx
 msgid "Deze twee brieven lijken op elkaar. Is het dezelfde brief, twee keer gescand? Kijk wat hetzelfde is en wat verschilt."
@@ -2728,6 +2859,10 @@ msgstr "Dit gaat pas mee na akkoord voor de nieuwe uitleg: {waits}."
 #: src/components/ai-service-form.tsx
 msgid "Dit geldt meteen, ook voor de dienst die je nu gebruikt."
 msgstr "Dit geldt meteen, ook voor de dienst die je nu gebruikt."
+
+#: src/components/ai-exceptions.tsx
+msgid "Dit geldt voor nieuwe brieven, ook bij een AI op je eigen netwerk. Wat al verstuurd is, haal je niet terug."
+msgstr "Dit geldt voor nieuwe brieven, ook bij een AI op je eigen netwerk. Wat al verstuurd is, haal je niet terug."
 
 #: src/components/ai-shares-panel.tsx
 msgid "Dit hoort bij Streng."
@@ -2797,6 +2932,14 @@ msgstr "Doe het nu, in één keer: dan kun je meteen daarna je iPhone koppelen e
 #: src/components/task-actions.tsx
 msgid "Doet: {takenBy}"
 msgstr "Doet: {takenBy}"
+
+#: src/components/ai-exceptions.tsx
+msgid "Doorgaan"
+msgstr "Doorgaan"
+
+#: src/components/ai-exceptions.tsx
+msgid "Doorgaan?"
+msgstr "Doorgaan?"
 
 #. placeholder {0}: dateTime.format(new Date(current.expires_at))
 #: src/components/export-panel.tsx
@@ -2868,6 +3011,10 @@ msgstr "Een AI op je eigen netwerk mag een privébrief wel lezen."
 msgid "Een AI-dienst op internet"
 msgstr "Een AI-dienst op internet"
 
+#: src/components/ai-kept-panel.tsx
+msgid "Een beheerder heeft uitzonderingen ingesteld. Op de brief zelf staat het als dat zo is."
+msgstr "Een beheerder heeft uitzonderingen ingesteld. Op de brief zelf staat het als dat zo is."
+
 #: src/components/privacy-settings.tsx
 msgid "Een beheerder kan dan een uur lang post lezen die hij anders niet ziet, met een reden die in het logboek komt. Uitzetten beëindigt een noodtoegang die nog loopt."
 msgstr "Een beheerder kan dan een uur lang post lezen die hij anders niet ziet, met een reden die in het logboek komt. Uitzetten beëindigt een noodtoegang die nog loopt."
@@ -2936,6 +3083,10 @@ msgstr "Een nieuwe AI-functie staat uit tot een beheerder hem aanzet."
 msgid "Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
 msgstr "Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
 
+#: src/components/ai-exception-words.ts
+msgid "een persoon in deze brief staat op Nooit naar AI"
+msgstr "een persoon in deze brief staat op Nooit naar AI"
+
 #: src/routes/backup.tsx
 msgid "Een plek op afstand"
 msgstr "Een plek op afstand"
@@ -2951,6 +3102,10 @@ msgstr "Een regel zet labels of een naam op nieuwe post. De regels draaien van b
 #: src/routes/rule-editor.tsx
 msgid "een van"
 msgstr "een van"
+
+#: src/components/ai-exceptions.tsx
+msgid "Eén van deze woorden is genoeg:"
+msgstr "Eén van deze woorden is genoeg:"
 
 #: src/components/grant-dialog.tsx
 msgid "Een vervanger heeft altijd een einddatum, hoogstens 90 dagen vooruit."
@@ -3212,6 +3367,10 @@ msgstr "Er zijn nog geen apparaten gekoppeld."
 #: src/routes/integrations.tsx
 msgid "Er zijn nog geen koppelingen."
 msgstr "Er zijn nog geen koppelingen."
+
+#: src/components/ai-exception-words.ts
+msgid "Er zijn uitzonderingen."
+msgstr "Er zijn uitzonderingen."
 
 #: src/components/ai-send-log.tsx
 #: src/components/ai-shares-panel.tsx
@@ -3486,7 +3645,11 @@ msgstr "Geldt voor brieven die AI vanaf nu leest. De brief zelf blijft zoals hij
 msgid "Gelezen op {date} om {time} door de AI op je eigen netwerk."
 msgstr "Gelezen op {date} om {time} door de AI op je eigen netwerk."
 
-#: src/components/never-to-ai.tsx
+#: src/components/ai-exception-words.ts
+msgid "Gelezen zonder AI: {reason}."
+msgstr "Gelezen zonder AI: {reason}."
+
+#: src/components/ai-exception-words.ts
 msgid "Gelezen zonder AI: de AI stond op pauze."
 msgstr "Gelezen zonder AI: de AI stond op pauze."
 
@@ -3552,6 +3715,10 @@ msgstr "Gevonden: {found}"
 msgid "Gezien"
 msgstr "Gezien"
 
+#: src/components/ai-exception-words.ts
+msgid "gezondheid"
+msgstr "gezondheid"
+
 #: src/routes/inbox.tsx
 msgid "Goed. We vragen het niet meer voor deze twee brieven."
 msgstr "Goed. We vragen het niet meer voor deze twee brieven."
@@ -3593,6 +3760,10 @@ msgstr "Groepen staan uit."
 #: src/routes/backup.tsx
 msgid "Grootte"
 msgstr "Grootte"
+
+#: src/components/ai-exceptions.tsx
+msgid "Haal {name} van de lijst"
+msgstr "Haal {name} van de lijst"
 
 #: src/routes/post-access.tsx
 msgid "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen."
@@ -4764,6 +4935,7 @@ msgstr "Label"
 msgid "Label {missingLabel} maken"
 msgstr "Label {missingLabel} maken"
 
+#: src/components/ai-kept-panel.tsx
 #: src/components/rule-sentence.ts
 msgid "label {name}"
 msgstr "label {name}"
@@ -4943,6 +5115,10 @@ msgstr "Maak eerst een label of voeg een persoon toe."
 #: src/routes/rule-editor.tsx
 msgid "Maak eerst een label."
 msgstr "Maak eerst een label."
+
+#: src/components/ai-send-log.tsx
+msgid "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."
+msgstr "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."
 
 #: src/components/ai-kept-panel.tsx
 msgid "Mag je een brief wijzigen? Dan zet je dit aan op de pagina van die brief. Wat al verstuurd is, haal je niet terug."
@@ -5411,6 +5587,10 @@ msgid "Niet verstuurd: deze brief mag niet naar de AI"
 msgstr "Niet verstuurd: deze brief mag niet naar de AI"
 
 #: src/components/ai-send-log.tsx
+msgid "Niet verstuurd: keuze van de werkruimte"
+msgstr "Niet verstuurd: keuze van de werkruimte"
+
+#: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: label Nooit naar AI"
 msgstr "Niet verstuurd: label Nooit naar AI"
 
@@ -5474,6 +5654,22 @@ msgstr "Nieuwe brieven gaan weer naar {service}."
 #: src/components/ai-stand.tsx
 msgid "Nieuwe brieven gaan weer naar de AI op je eigen netwerk."
 msgstr "Nieuwe brieven gaan weer naar de AI op je eigen netwerk."
+
+#: src/components/ai-exception-words.ts
+msgid "Nieuwe brieven over {subject}"
+msgstr "Nieuwe brieven over {subject}"
+
+#: src/components/ai-exception-words.ts
+msgid "Nieuwe brieven uit de scanmap"
+msgstr "Nieuwe brieven uit de scanmap"
+
+#: src/components/ai-exception-words.ts
+msgid "Nieuwe brieven van {name}"
+msgstr "Nieuwe brieven van {name}"
+
+#: src/components/ai-exception-words.ts
+msgid "Nieuwe brieven waarin {name} staat,"
+msgstr "Nieuwe brieven waarin {name} staat,"
 
 #: src/routes/invitation.tsx
 #: src/routes/pair-app.tsx
@@ -5635,6 +5831,18 @@ msgstr "Nooit naar AI gewijzigd"
 msgid "Nooit naar AI van een label gewijzigd"
 msgstr "Nooit naar AI van een label gewijzigd"
 
+#: src/components/ai-exceptions.tsx
+msgid "Nooit naar AI: {name}"
+msgstr "Nooit naar AI: {name}"
+
+#: src/components/ai-kept-panel.tsx
+msgid "Nooit naar AI: {never}"
+msgstr "Nooit naar AI: {never}"
+
+#: src/components/ai-exceptions.tsx
+msgid "Nooit naar AI: scanmap"
+msgstr "Nooit naar AI: scanmap"
+
 #: src/components/ai-kept-panel.tsx
 msgid "Nooit naar internet"
 msgstr "Nooit naar internet"
@@ -5734,6 +5942,10 @@ msgstr "Onbekende afzender"
 #: src/routes/sessions.tsx
 msgid "Onbekende browser"
 msgstr "Onbekende browser"
+
+#: src/components/ai-exceptions.tsx
+msgid "Onderwerpen"
+msgstr "Onderwerpen"
 
 #: src/components/undo-bar.tsx
 #: src/routes/tasks.tsx
@@ -6072,6 +6284,7 @@ msgstr "Pauze"
 msgid "Periode"
 msgstr "Periode"
 
+#: src/components/ai-exceptions.tsx
 #: src/components/person-picker.tsx
 msgid "Personen"
 msgstr "Personen"
@@ -6091,6 +6304,10 @@ msgstr "Personen herkennen"
 #: src/components/audit-codes.ts
 msgid "Personen herkennen door AI"
 msgstr "Personen herkennen door AI"
+
+#: src/components/ai-exceptions.tsx
+msgid "Personen op Nooit naar AI"
+msgstr "Personen op Nooit naar AI"
 
 #: src/components/audit-codes.ts
 #: src/components/audit-table.tsx
@@ -6119,6 +6336,7 @@ msgstr "Persoon of afdeling is er niet meer"
 msgid "Persoon toegevoegd"
 msgstr "Persoon toegevoegd"
 
+#: src/components/ai-exceptions.tsx
 #: src/components/person-dialog.tsx
 #: src/routes/people.tsx
 msgid "Persoon toevoegen"
@@ -6135,6 +6353,10 @@ msgstr "Persoon verwijderen?"
 #: src/components/document-table.tsx
 msgid "Polis"
 msgstr "Polis"
+
+#: src/components/ai-exception-words.ts
+msgid "politie en justitie"
+msgstr "politie en justitie"
 
 #: src/routes/my-post.tsx
 msgid "Post op jouw naam staat hier zodra hij is gescand en verdeeld."
@@ -6196,14 +6418,6 @@ msgstr "Privébrieven"
 #: src/components/ai-kept-panel.tsx
 msgid "Privébrieven gaan niet naar internet"
 msgstr "Privébrieven gaan niet naar internet"
-
-#: src/components/ai-kept-panel.tsx
-msgid "Privébrieven gaan niet naar internet. De labels kunnen nu niet worden gelezen."
-msgstr "Privébrieven gaan niet naar internet. De labels kunnen nu niet worden gelezen."
-
-#: src/components/ai-kept-panel.tsx
-msgid "Privébrieven gaan niet naar internet. Nooit naar AI: {names}"
-msgstr "Privébrieven gaan niet naar internet. Nooit naar AI: {names}"
 
 #: src/components/person-actions.tsx
 msgid "Privébrieven laten lezen?"
@@ -6415,6 +6629,7 @@ msgstr "Scan een nieuwe brief met de Brievie-app. Eerdere brieven vind je bij"
 msgid "Scan met de Brievie-app"
 msgstr "Scan met de Brievie-app"
 
+#: src/components/ai-exceptions.tsx
 #: src/routes/scan-folder.tsx
 #: src/routes/settings.tsx
 #: src/routes/setup-summary.tsx
@@ -6428,6 +6643,10 @@ msgstr "Scanmap aan"
 #: src/components/second-factor-setup.tsx
 msgid "Scannen lukt niet? Typ deze sleutel in de app:"
 msgstr "Scannen lukt niet? Typ deze sleutel in de app:"
+
+#: src/components/ai-exception-words.ts
+msgid "schulden"
+msgstr "schulden"
 
 #: src/routes/alerts.tsx
 #: src/routes/settings.tsx
@@ -6503,6 +6722,14 @@ msgstr "Soort gebruik: {0}"
 #: src/routes/document.tsx
 msgid "Soort taak"
 msgstr "Soort taak"
+
+#: src/components/ai-exception-words.ts
+msgid "Staat al op de lijst als {name}."
+msgstr "Staat al op de lijst als {name}."
+
+#: src/components/ai-exception-words.ts
+msgid "Staat al op de lijst."
+msgstr "Staat al op de lijst."
 
 #: src/routes/rule-editor.tsx
 msgid "Staat bij AI en privacy 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
@@ -6690,6 +6917,14 @@ msgstr "Telefoonnummers en e-mailadressen"
 msgid "telefoonnummers en e-mailadressen gaan mee"
 msgstr "telefoonnummers en e-mailadressen gaan mee"
 
+#: src/components/ai-exceptions.tsx
+msgid "Telt als de naam bovenaan de brief staat."
+msgstr "Telt als de naam bovenaan de brief staat."
+
+#: src/components/ai-exceptions.tsx
+msgid "Telt als de naam in de brief staat. Hebben meer mensen hier dezelfde achternaam? Dan telt die alleen met een voorletter erbij. Bij andere brieven kan de naam nog wel meegaan naar de AI, in de lijst met personen."
+msgstr "Telt als de naam in de brief staat. Hebben meer mensen hier dezelfde achternaam? Dan telt die alleen met een voorletter erbij. Bij andere brieven kan de naam nog wel meegaan naar de AI, in de lijst met personen."
+
 #: src/routes/server-external-access.tsx
 msgid "Ter info"
 msgstr "Ter info"
@@ -6844,6 +7079,11 @@ msgstr "Toegang van {name} stoppen?"
 msgid "Toegang van {name} wijzigen"
 msgstr "Toegang van {name} wijzigen"
 
+#: src/components/ai-exception-words.ts
+#: src/components/ai-exceptions.tsx
+msgid "Toegevoegd: {name}."
+msgstr "Toegevoegd: {name}."
+
 #: src/components/upload-documents.tsx
 msgid "Toegevoegd. Brievie leest de brief nu."
 msgstr "Toegevoegd. Brievie leest de brief nu."
@@ -6869,6 +7109,7 @@ msgstr "Toepassen op bestaande post?"
 msgid "Toestemming voor koppeling gegeven"
 msgstr "Toestemming voor koppeling gegeven"
 
+#: src/components/name-adder.tsx
 #: src/components/suggestion-list.tsx
 #: src/components/upload-documents.tsx
 #: src/routes/labels.tsx
@@ -7196,6 +7437,14 @@ msgstr "Van buiten bereikbaar"
 #: src/components/ai-kept-panel.tsx
 msgid "Van de labels die jij ziet, staat er geen op Nooit naar AI."
 msgstr "Van de labels die jij ziet, staat er geen op Nooit naar AI."
+
+#: src/components/ai-exceptions.tsx
+msgid "Van de lijst gehaald: {name}."
+msgstr "Van de lijst gehaald: {name}."
+
+#: src/components/ai-exceptions.tsx
+msgid "Van de lijst halen"
+msgstr "Van de lijst halen"
 
 #: src/routes/archive.tsx
 #: src/routes/document.tsx
@@ -7745,6 +7994,10 @@ msgstr "Webinterface via het publieke adres"
 msgid "Weer lezen"
 msgstr "Weer lezen"
 
+#: src/components/ai-exceptions.tsx
+msgid "Weer naar de AI laten gaan?"
+msgstr "Weer naar de AI laten gaan?"
+
 #: src/routes/tasks.tsx
 msgid "Weer open: {description}"
 msgstr "Weer open: {description}"
@@ -7940,6 +8193,10 @@ msgstr "Wijzigen: {name}"
 #: src/components/ai-stand.tsx
 msgid "Wil je alleen even stoppen? Kies dan Pauze. Dan blijft alles bewaard."
 msgstr "Wil je alleen even stoppen? Kies dan Pauze. Dan blijft alles bewaard."
+
+#: src/components/ai-exceptions.tsx
+msgid "Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
+msgstr "Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
 
 #: src/routes/departments.tsx
 msgid "Wil je post scheiden binnen je huishouden? Maak groepen."
