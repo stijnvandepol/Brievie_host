@@ -274,6 +274,7 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
   payment_notice: "",
   never_to_ai: false,
   can_switch_off_never_to_ai: false,
+  ai_kept_reason: "",
   tasks: [
     {
       id: "0f0e0d0c-0b0a-4908-8706-050403020101",

@@ -51,6 +51,7 @@ ANSWER: dict[str, object] = {
         }
     ],
     "factuur": None,
+    "nieuwe_personen": [],
 }
 
 
@@ -822,3 +823,198 @@ def test_the_same_answer_without_that_action_is_confirmed(ws_a: Workspace, setup
     done = stored(ws_a, document)
     assert done.status == Document.Status.DONE
     assert done.confirmed_by_ai
+
+
+# --- Only a letter the AI was asked everything about (AI and privacy, part A) ---------------
+
+
+def _set_task(workspace: Workspace, task: str, on: bool) -> None:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        settings_service.configure_tasks(
+            workspace_id=workspace.id,
+            changes={task: on},
+            acknowledged=True,
+            actor=settings_service.Actor(),
+        )
+
+
+class _SwitchedOnMeanwhile(Answering):
+    """While the service reads, an administrator switches the task and confirming on."""
+
+    def __init__(
+        self, workspace: Workspace, task: str, answer: dict[str, object] | None = None
+    ) -> None:
+        super().__init__(answer)
+        self.workspace = workspace
+        self.task = task
+        self.asked: list[frozenset[str]] = []
+
+    def extract(self, request: ExtractionRequest) -> str:
+        self.asked.append(request.tasks)
+        _set_task(self.workspace, self.task, True)
+        switch_on(self.workspace)
+        return super().extract(request)
+
+
+@pytest.mark.parametrize("was_off", [True, False])
+@pytest.mark.parametrize("task", ["payment", "persons"])
+def test_a_letter_asked_without_a_task_is_never_confirmed(
+    ws_a: Workspace, task: str, was_off: bool
+) -> None:
+    """Also when the task and confirming are both on again once the answer is stored. Asked in
+    full, the same letter is confirmed: only the request stops it."""
+    switch_on(ws_a)
+    if was_off:
+        _set_task(ws_a, task, False)
+    document = new_document(ws_a)
+    provider = _SwitchedOnMeanwhile(ws_a, task)
+
+    run(ws_a, document, provider)
+
+    (asked,) = provider.asked
+    assert (task not in asked) is was_off
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert settings_service.autopilot_in_force(ws_a.id).confirm is True
+    done = stored(ws_a, document)
+    assert done.confirmed_by_ai is not was_off
+    assert done.status == (Document.Status.NEEDS_REVIEW if was_off else Document.Status.DONE)
+
+
+# Names no term: nothing in the letter itself says that the AI may have missed a task.
+NO_TERM = "Belastingdienst\nDatum 3 november 2026\nUw aanslag is vastgesteld."
+
+
+@pytest.mark.parametrize("was_off", [True, False])
+def test_a_letter_without_a_term_asked_without_actions_is_never_confirmed(
+    ws_a: Workspace, was_off: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """An answer without tasks looks complete here; only the request tells that nobody asked."""
+    switch_on(ws_a)
+    if was_off:
+        _set_task(ws_a, "actions", False)
+    document = new_document(ws_a, NO_TERM)
+    provider = _SwitchedOnMeanwhile(ws_a, "actions", {**ANSWER, "acties": []})
+
+    with caplog.at_level(logging.INFO):
+        run(ws_a, document, provider)
+
+    done = stored(ws_a, document)
+    assert done.confirmed_by_ai is not was_off
+    assert done.status == (Document.Status.NEEDS_REVIEW if was_off else Document.Status.DONE)
+    refusal = f"Document {document.id} not confirmed by AI: it was not asked for actions"
+    assert (refusal in caplog.messages) is was_off
+
+
+class _SwitchedOffMeanwhile(Answering):
+    """While the service reads, an administrator switches the task off."""
+
+    def __init__(self, workspace: Workspace, task: str) -> None:
+        super().__init__()
+        self.workspace = workspace
+        self.task = task
+
+    def extract(self, request: ExtractionRequest) -> str:
+        assert self.task in request.tasks
+        _set_task(self.workspace, self.task, False)
+        return super().extract(request)
+
+
+@pytest.mark.parametrize("task", ["actions", "payment", "persons"])
+def test_a_task_switched_off_while_the_service_reads_stops_the_confirm(
+    ws_a: Workspace, task: str
+) -> None:
+    switch_on(ws_a)
+    document = new_document(ws_a)
+
+    run(ws_a, document, _SwitchedOffMeanwhile(ws_a, task))
+
+    done = stored(ws_a, document)
+    assert (done.status, done.confirmed_by_ai) == (Document.Status.NEEDS_REVIEW, False)
+    # The answer itself is kept, as proposals.
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert set(done.extractions.values_list("provider", flat=True)) == {"fake"}
+
+
+def test_without_a_summary_a_letter_is_still_confirmed(ws_a: Workspace) -> None:
+    switch_on(ws_a)
+    _set_task(ws_a, "summary", False)
+    document = new_document(ws_a)
+
+    run(ws_a, document, Answering())
+
+    done = stored(ws_a, document)
+    assert (done.status, done.confirmed_by_ai, done.summary) == (Document.Status.DONE, True, "")
+    assert done.summary_by_ai is False
+
+
+@pytest.mark.parametrize("silent", [True, False])
+def test_an_answer_that_does_not_say_who_else_it_is_for_is_never_confirmed(
+    ws_a: Workspace, silent: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Asked for persons, an answer without `nieuwe_personen` is kept as proposals only: with
+    the field empty (the same answer in the other tests) it is confirmed."""
+    switch_on(ws_a)
+    document = new_document(ws_a)
+    answer = {key: value for key, value in ANSWER.items() if key != "nieuwe_personen"}
+    if not silent:
+        answer["nieuwe_personen"] = []
+
+    with caplog.at_level(logging.INFO):
+        run(ws_a, document, Answering(answer))
+
+    done = stored(ws_a, document)
+    assert done.confirmed_by_ai is not silent
+    assert done.status == (Document.Status.NEEDS_REVIEW if silent else Document.Status.DONE)
+    refusal = (
+        f"Document {document.id} not confirmed by AI: its answer does not say who else it is for"
+    )
+    assert (refusal in caplog.messages) is silent
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert set(done.extractions.values_list("provider", flat=True)) == {"fake"}
+
+
+class _WithoutAddressees(Answering):
+    """An answer without the field `op_naam_van`."""
+
+    def extract(self, request: ExtractionRequest) -> str:
+        self.offered = len(request.persons)
+        body = json.loads(super().extract(request))
+        del body["op_naam_van"]
+        return json.dumps(body)
+
+
+@pytest.mark.parametrize(
+    ("listed", "silent", "confirmed"),
+    [
+        (True, True, False),
+        # An empty list says "nobody".
+        (True, False, True),
+        # Without a person to choose from the field was not asked.
+        (False, True, True),
+    ],
+)
+def test_an_answer_that_skips_the_addressee_is_never_confirmed(
+    ws_a: Workspace,
+    listed: bool,
+    silent: bool,
+    confirmed: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    switch_on(ws_a)
+    if listed:
+        make_person(ws_a, "Jan de Vries")
+    document = new_document(ws_a)
+    provider = _WithoutAddressees() if silent else Answering()
+
+    with caplog.at_level(logging.INFO):
+        run(ws_a, document, provider)
+
+    if isinstance(provider, _WithoutAddressees):
+        assert provider.offered == (1 if listed else 0)
+    done = stored(ws_a, document)
+    assert done.confirmed_by_ai is confirmed
+    assert done.status == (Document.Status.DONE if confirmed else Document.Status.NEEDS_REVIEW)
+    refusal = f"Document {document.id} not confirmed by AI: its answer does not say who it is for"
+    assert (refusal in caplog.messages) is not confirmed
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert set(done.extractions.values_list("provider", flat=True)) == {"fake"}

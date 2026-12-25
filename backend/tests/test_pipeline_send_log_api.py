@@ -73,6 +73,7 @@ def test_an_admin_reads_the_log_newest_first(ws_a: Workspace, ws_b: Workspace) -
         "outcome",
         "masked_counts",
         "notice_version",
+        "shared",
     }
     assert (rows[0]["host"], rows[0]["outcome"], rows[0]["masked_counts"]) == (
         "api.mistral.ai",

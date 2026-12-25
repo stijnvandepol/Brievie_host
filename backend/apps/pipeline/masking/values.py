@@ -10,10 +10,11 @@ the masked text and the tag map are left out, so a log line or a traceback that 
 result shows counts only.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
+from typing import cast
 from uuid import UUID
 
 from apps.pipeline.masking.tags import TagMap
@@ -39,11 +40,11 @@ class Preset(StrEnum):
     does that too, and tells the story differently: a person with a known role becomes
     that role (`[ONTVANGER]`, `[PARTNER_1]`), a sender the workspace knows becomes
     `[AFZENDER]`, a name after a title ("dhr.", "mevrouw") is masked even when nobody
-    knows it, and no label names go along.
+    knows it.
 
     The workspace presets `full` and `local_only` need no masker: `full` is
-    `MaskPolicy.bsn_only()` (the BSN mask every text already gets) and `local_only`
-    never calls an external service.
+    `MaskPolicy.bsn_only()` (the BSN mask every text already gets) with
+    `named_persons_only`, and `local_only` never calls an external service.
     """
 
     MASKED = "masked"
@@ -56,12 +57,16 @@ class MaskPolicy:
 
     preset: Preset = Preset.MASKED
     categories: frozenset[Category] = ALL_CATEGORIES
-    # Whether the label names go along (never under `strict`).
+    # Whether the label names go along.
     label_names: bool = True
+    # With names not masked: whether only the persons the letter may name go along (`full`),
+    # or every person (a service on the own network).
+    named_persons_only: bool = False
 
     @classmethod
     def bsn_only(cls) -> "MaskPolicy":
-        """The `full` preset: every category off, so only the BSN is masked."""
+        """Every category off, so only the BSN is masked: the own network, and the base of
+        the `full` preset (`settings_service.mask_policy`)."""
         return cls(Preset.MASKED, frozenset())
 
     @property
@@ -104,6 +109,10 @@ class KnownEntities:
     letters. The masker and the guard treat them as senders; the caller shows only the
     counts of a run without them (`apps.pipeline.outgoing.prepare`), so no count tells that
     such a letter exists.
+
+    A letter and each of its labels are read with the same entities, so what a reader derives
+    from them (the forms of every name) is made once and kept here (`once`): for as long as
+    this object lives, never longer.
     """
 
     persons: tuple[KnownPerson, ...] = ()
@@ -112,6 +121,14 @@ class KnownEntities:
     customer_numbers: tuple[str, ...] = ()
     sender_names: tuple[str, ...] = ()
     uncounted_senders: tuple[str, ...] = ()
+    _made: dict[object, object] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def once[T](self, make: "Callable[[KnownEntities], T]") -> T:
+        """`make(self)`, made at the first call and the same object after that. The masker
+        and the guard each bring their own `make`: neither reads what the other derived."""
+        if make not in self._made:
+            self._made[make] = make(self)
+        return cast(T, self._made[make])
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,10 +166,13 @@ class MaskResult:
     the counts for the send log.
 
     `person_tags` says which tag each known person got in this letter, so the person list
-    of the prompt can name the tag instead of the name (`mask_people_list`).
+    of the prompt can name the tag instead of the name (`mask_people_list`). A name that
+    several persons share has a tag of its own and no entry there; `named_persons` holds
+    everybody a masked name may mean, those who share it included.
     """
 
     text: str = field(repr=False)
     tag_map: TagMap = field(repr=False)
     counts: MaskCounts = MaskCounts()
     person_tags: Mapping[UUID, str] = field(default_factory=_empty_person_tags, repr=False)
+    named_persons: frozenset[UUID] = field(default=frozenset(), repr=False)

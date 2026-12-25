@@ -49,9 +49,10 @@ class Command(BaseCommand):
                 "How much of a letter an external service gets: masked (the names of the "
                 "workspace's persons, addresses, contact details and numbers that Brievie "
                 "recognizes become codes, such as [PERSOON_1]; the default), strict (also a "
-                "name after a title or salutation, a known sender and roles; no label names, "
-                "so the AI suggests no labels) or full (the whole text, only a BSN that "
-                "Brievie recognizes masked). Left out: the stored preset stays."
+                "name after a title or salutation, a known sender and roles; the label names "
+                "stay back, so the AI suggests no labels) or full (the whole text, only a BSN that "
+                "Brievie recognizes masked). Another preset than the stored one sets the label "
+                "names to its default. Left out: the stored preset stays."
             ),
         )
         parser.add_argument(
@@ -62,8 +63,9 @@ class Command(BaseCommand):
                 "For scripts, instead of typing the word. You state that you agree, for "
                 "everyone whose post is in the workspace, to the notice: the text of every "
                 "letter goes to the external AI service as the privacy preset says (masked "
-                "by default; with --privacy full the whole BSN-masked text and the names of "
-                "the workspace's labels and persons), under that service's own terms."
+                "by default; with --privacy full the whole BSN-masked text, the names of the "
+                "workspace's labels and those of its persons whom Brievie recognizes in the "
+                "letter), under that service's own terms."
             ),
         )
 
@@ -87,52 +89,25 @@ class Command(BaseCommand):
                 mode=mode, supplier=supplier, base_url=base_url, model=model
             )
             with workspace_context(workspace, actor=NOBODY):
-                asks = target.mode == AISettings.Mode.EXTERNAL and not (
-                    settings_service.consent_in_force(workspace, target.base_url)
-                )
-                stored = settings_service.privacy(workspace)
-                change_notice = (
-                    settings_service.privacy_notice(workspace, found.name)
-                    if privacy == AISettings.Privacy.FULL
-                    else settings_service.more_notice(
-                        workspace,
-                        found.name,
-                        settings_service.Choice(
-                            privacy or stored.preset, stored.categories, stored.label_names
-                        ),
-                    )
+                asked = settings_service.preview(
+                    workspace_id=workspace,
+                    workspace_name=found.name,
+                    mode=mode,
+                    supplier=supplier,
+                    base_url=base_url,
+                    model=model,
+                    preset=privacy or "",
                 )
                 if target.mode == AISettings.Mode.OFF:
-                    # First: an agreement about the privacy setting never keeps AI on.
+                    # First: a privacy setting that is refused never keeps AI on.
                     settings_service.configure(
                         workspace_id=workspace, mode=mode, base_url="", model="", api_key=None
                     )
-            preset = privacy or stored.preset
-            more = privacy is not None and settings_service.sends_more(
-                stored, privacy, stored.categories
-            )
-            if asks:
-                chosen = settings_service.Choice(preset, stored.categories, stored.label_names)
-                self.stdout.write(
-                    settings_service.external_notice(found.name, target, chosen=chosen)
-                )
-                self._confirm(accepted=accept_external_ai)
-            elif more:
-                # Sending more asks for agreement to what goes then, as the web does.
-                self.stdout.write(change_notice)
-                try:
-                    self._confirm(
-                        accepted=accept_external_ai, choosing=settings_service.preset_name(preset)
-                    )
-                except CommandError:
-                    if target.mode != AISettings.Mode.OFF:
-                        raise
-                    raise CommandError(
-                        _(
-                            "AI staat uit. De privacy-instelling is niet veranderd, want je hebt "
-                            "geen akkoord gegeven."
-                        )
-                    ) from None
+            if asked.needs_consent:
+                # Also when only the privacy choice sends more, as the web does.
+                self.stdout.write(asked.notice)
+                choosing = settings_service.preset_name(privacy or "") if asked.choice_only else ""
+                self._confirm(accepted=accept_external_ai, choosing=choosing)
             elif target.mode == AISettings.Mode.LOCAL:
                 self.stdout.write(
                     _(
@@ -146,23 +121,23 @@ class Command(BaseCommand):
             elif mode == AISettings.Mode.LOCAL:
                 api_key = os.environ.get(KEY_VARIABLE) or None
             with workspace_context(workspace, actor=NOBODY):
-                settings = settings_service.configure(
+                settings = settings_service.configure_with_privacy(
                     workspace_id=workspace,
                     mode=mode,
                     supplier=supplier,
                     base_url=base_url,
                     model=model,
                     api_key=api_key,
-                    consent=asks,
+                    preset=privacy or "",
+                    asked=asked,
                 )
-                if privacy is not None:
-                    settings_service.configure_privacy(
-                        workspace_id=workspace,
-                        preset=privacy,
-                        categories=stored.categories,
-                        acknowledged=asks or more,
-                        actor=settings_service.Actor(),
-                    )
+        except settings_service.ConsentRequiredError as exc:
+            raise CommandError(
+                _(
+                    "Er is niets veranderd. Iemand heeft de AI-instellingen intussen gewijzigd. "
+                    "Voer het commando opnieuw uit en lees de tekst opnieuw."
+                )
+            ) from exc
         except settings_service.PrivacyError as exc:
             raise CommandError(settings_service.privacy_error_message(exc.reason)) from exc
         except ValueError as exc:
@@ -170,8 +145,15 @@ class Command(BaseCommand):
         summary = f"AI for workspace {workspace}: {settings.mode}"
         if settings.mode != AISettings.Mode.OFF:
             summary += f" ({settings.base_url}, model {settings.model})"
-        summary += f", privacy {preset}"
+        summary += f", privacy {settings.privacy_preset}"
         self.stdout.write(summary)
+        if settings.paused and settings.mode != AISettings.Mode.OFF:
+            self.stdout.write(
+                _(
+                    "De AI staat op pauze. Er gaat geen brief naar de AI. Een beheerder zet "
+                    'de pauze uit op de pagina "AI en privacy".'
+                )
+            )
 
     def _ask_key(self) -> str:
         """The key from the terminal or a pipe; no input at all is a sentence, not a

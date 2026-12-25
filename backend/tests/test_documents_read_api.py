@@ -128,12 +128,18 @@ def test_viewer_may_read_but_not_retry(client: Client, client_a: Client, ws_a: W
 def test_retry_processing_of_a_failed_document(client_a: Client, ws_a: Workspace) -> None:
     document_id = upload(client_a, ws_a.id, [jpeg()]).json()["id"]
     set_status(ws_a, document_id, "failed", "ai_unavailable")
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Document.objects.filter(id=document_id).update(ai_kept_reason="paused")
 
     r = post_json(client_a, f"/workspaces/{ws_a.id}/documents/{document_id}/retry")
 
     assert r.status_code == 202
     assert r.json()["status"] == "processing"
     assert r.json()["failure_code"] == ""
+    # The letter is read anew: the reason of an earlier reading no longer holds.
+    assert r.json()["ai_kept_reason"] == ""
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert Document.objects.get(id=document_id).ai_kept_reason == ""
     assert ProcrastinateJob.objects.count() == 2
 
 

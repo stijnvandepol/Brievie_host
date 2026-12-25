@@ -300,7 +300,7 @@ def test_command_says_what_leaves_the_server_before_it_asks(
         "niet anoniem",
         "verwerker",
         "namen van de labels",
-        "van de personen",
+        "lijst van personen",
         "Nu gekozen: Gemaskeerd",
         "30 dagen",
         "in de Europese Unie",
@@ -422,6 +422,7 @@ def test_status_names_the_service_and_the_day_of_consent(client: Client, ws_a: W
         "auto_confirm": False,
         "autopilot_allowed": True,
         "cloud_model": False,
+        "paused": False,
     }
 
 
@@ -433,7 +434,7 @@ def test_status_after_switching_off_names_nothing(client: Client, ws_a: Workspac
     assert ai_status(client, ws_a) == {
         "mode": "off", "supplier": None, "host": None, "since": None, "has_api_key": False,
         "model": None, "auto_organise": False, "auto_confirm": False, "autopilot_allowed": True,
-        "cloud_model": False,
+        "cloud_model": False, "paused": False,
     }  # fmt: skip
 
 
@@ -461,7 +462,7 @@ def test_status_without_recorded_consent_has_no_date(client: Client, ws_a: Works
         "mode": "external", "supplier": None, "host": "api.mistral.ai", "since": None,
         "has_api_key": False,
         "model": "m", "auto_organise": False, "auto_confirm": False, "autopilot_allowed": True,
-        "cloud_model": False,
+        "cloud_model": False, "paused": False,
     }  # fmt: skip
 
 
@@ -482,6 +483,7 @@ def test_status_fields_are_optional_in_the_contract() -> None:
         "auto_confirm",
         "autopilot_allowed",
         "cloud_model",
+        "paused",
     }
 
 

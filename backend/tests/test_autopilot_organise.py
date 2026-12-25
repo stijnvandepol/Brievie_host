@@ -26,6 +26,7 @@ from apps.pipeline.models import PRIVACY_CATEGORIES
 from apps.pipeline.steps import run_pipeline
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
+from tests.ai_privacy_support import own_network
 from tests.documents_support import admin_of, make_person
 from tests.rules_support import add_label, make_rule, text_word
 
@@ -72,6 +73,7 @@ class Picking:
                 "samenvatting_b1": "",
                 "acties": [],
                 "factuur": None,
+                "nieuwe_personen": [],
                 "op_naam_van": [
                     {
                         "id": c.alias,
@@ -479,11 +481,22 @@ NO_NAME_LETTER = "Geachte heer/mevrouw,\nUw afspraak bij de huisarts is verzet n
 
 
 def test_an_ai_pick_of_a_person_whose_quote_holds_no_name_stays_open(ws_a: Workspace) -> None:
-    switch_on(ws_a)
+    # On the own network: an external service is not offered a person the letter does not name.
+    own_network(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        settings_service.configure_autopilot(
+            workspace_id=ws_a.id,
+            organise=True,
+            confirm=False,
+            acknowledged=True,
+            actor=settings_service.Actor(user_id=None, label="api"),
+        )
     make_person(ws_a, "Jan de Vries")
     document = new_document(ws_a, NO_NAME_LETTER)
+    provider = Picking(persons={"Jan de Vries": ("Geachte heer/mevrouw", 0.95)})
+    provider.name = "local"
 
-    run(ws_a, document, Picking(persons={"Jan de Vries": ("Geachte heer/mevrouw", 0.95)}))
+    run(ws_a, document, provider)
 
     assert on_document(ws_a, document) == (set(), set())
     assert suggestion_states(ws_a, document) == {"Jan de Vries": ("open", "ai")}

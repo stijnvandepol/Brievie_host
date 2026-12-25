@@ -15,7 +15,8 @@ most the seven of the compose file) and `no_new_privs`; it never goes through `e
    `/run/brievie/keys/<process>`), its gid and groups, the bounding set emptied while still
    root (through `CAP_SETPCAP`), its uid, then every capability dropped; then
    `exec manage.py <command> ...`. So a command does exactly what that process can, through
-   peer authentication as that process's role, and no more.
+   peer authentication as that process's role, and no more. One value may come from the
+   caller's own environment (`docker compose exec -e <name>`): that of `FROM_CALLER`.
 
 Output goes to the terminal. The container's log gets one line per call: the command's name,
 the process and the exit code, never an argument (an e-mail address) or a value.
@@ -27,7 +28,7 @@ import contextlib
 import os
 import signal
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -52,6 +53,10 @@ COMMANDS: dict[str, str] = {
     "backup_status": "keeper",
     "sweep_storage": "keeper",
 }
+
+# The variables a command takes from the caller's environment, on top of its process's: the AI's
+# API key, which must never be an argument. Nothing else of the caller reaches a command.
+FROM_CALLER: dict[str, tuple[str, ...]] = {"configure_ai": ("BRIEVIE_AI_API_KEY",)}
 
 NOT_READY = "brievie_not_ready"
 NOT_LISTED = "command_not_listed"
@@ -165,10 +170,13 @@ def main(argv: Sequence[str], state: Path = STATE, steps: Steps | None = None) -
     name = argv[0]
     process = COMMANDS[name]
     try:
-        environment: Mapping[str, str] = steps.read_environment(process)
+        environment = dict(steps.read_environment(process))
     except (entry.EnvironmentListError, OSError):
         print(f"brievie-manage: the environment of {process} cannot be read", file=sys.stderr)
         return 1
+    for variable in FROM_CALLER.get(name, ()):
+        if value := os.environ.get(variable):
+            environment[variable] = value
     row = ids.PROCESSES[process]
 
     def become() -> None:
@@ -179,7 +187,7 @@ def main(argv: Sequence[str], state: Path = STATE, steps: Steps | None = None) -
         steps.set_uid(row.uid)
         steps.drop_capabilities(frozenset())
 
-    code = steps.spawn([oneoff.PYTHON, oneoff.MANAGE, *argv], dict(environment), become)
+    code = steps.spawn([oneoff.PYTHON, oneoff.MANAGE, *argv], environment, become)
     if code < 0:
         # Killed by a signal (`waitstatus_to_exitcode` gives -<signal>): as a shell says it,
         # 130 for a Ctrl-C, never `sys.exit(-2)` (254).

@@ -167,7 +167,7 @@ function LabelDialog({
           hint={
             lockedOn
               ? t`Alleen een beheerder kan dit weer uitzetten.`
-              : t`Een brief met dit label gaat niet meer naar een AI. Je vult dan zelf in wat erin staat. Let op: een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel dit label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen.`
+              : t`Een brief met dit label gaat niet meer naar een AI. Je vult dan zelf in wat erin staat. Let op: een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen.`
           }
         >
           {t`Nooit naar AI`}

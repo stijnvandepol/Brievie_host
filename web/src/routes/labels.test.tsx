@@ -48,6 +48,9 @@ function asViewer() {
   );
 }
 
+/** Since when an administrator agreed to the AI service. */
+const SINCE = "2026-11-17T14:39:59.238Z";
+
 describe("labels", () => {
   it("lists the labels with their number of letters", async () => {
     server.use(...loggedInHandlers(), ...labelHandlers());
@@ -270,19 +273,27 @@ describe("labels", () => {
   it.each([
     [
       "full",
+      true,
       "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
     ],
     [
       "masked",
-      "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
+      true,
+      "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI en labels met in de naam iets dat een code moet worden, of een gegeven dat in die brief een code is.",
     ],
     [
       "strict",
+      false,
       "Je gebruikt een AI-dienst op internet. Bij de privacy-instelling Streng gaan de namen van labels niet mee.",
     ],
-  ])("says what of the label names goes along under %s", async (preset, text) => {
+    [
+      "strict",
+      true,
+      "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI en labels met in de naam iets dat een code moet worden, of een gegeven dat in die brief een code is.",
+    ],
+  ])("says what of the label names goes along under %s, switch %s", async (preset, on, text) => {
     server.use(
-      ...aiHandlers("external"),
+      ...aiHandlers("external", { since: SINCE }),
       ...loggedInHandlers(),
       ...labelHandlers(),
       http.get(`*${API}/workspaces/${workspace.id}/ai/privacy`, () =>
@@ -291,7 +302,7 @@ describe("labels", () => {
           categories: ["names", "addresses", "contact", "numbers"],
           in_force: preset,
           applies: true,
-          label_names: true,
+          label_names: on,
           notice: "",
           notice_outdated: false,
           notice_version: 3,
@@ -304,7 +315,7 @@ describe("labels", () => {
 
   it("says that no label names go along when the admin switched them off", async () => {
     server.use(
-      ...aiHandlers("external"),
+      ...aiHandlers("external", { since: SINCE }),
       ...loggedInHandlers(),
       ...labelHandlers(),
       http.get(`*${API}/workspaces/${workspace.id}/ai/privacy`, () =>
@@ -326,9 +337,39 @@ describe("labels", () => {
     ).toBeInTheDocument();
   });
 
+  it("says during a pause that no names go now", async () => {
+    server.use(
+      ...aiHandlers("external", { paused: true }),
+      ...loggedInHandlers(),
+      ...labelHandlers(),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI en privacy.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();
+  });
+
+  it("says without an agreement that no names go, and leads to AI en privacy", async () => {
+    server.use(...aiHandlers("external"), ...loggedInHandlers(), ...labelHandlers());
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "Er is nog geen akkoord voor de AI-dienst. Er gaat niets naar een AI, ook geen namen, tot een beheerder akkoord geeft.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Naar AI en privacy" })).toHaveAttribute(
+      "href",
+      `/w/${workspace.id}/ai`,
+    );
+  });
+
   it("says what Volledig sends when the privacy setting cannot be read", async () => {
     server.use(
-      ...aiHandlers("external"),
+      ...aiHandlers("external", { since: SINCE }),
       ...loggedInHandlers(),
       ...labelHandlers(),
       http.get(`*${API}/workspaces/${workspace.id}/ai/privacy`, () =>

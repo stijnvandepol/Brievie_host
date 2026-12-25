@@ -12,7 +12,7 @@ import anthropic
 import httpx
 import httpx2
 
-from apps.pipeline.choices import ExtractionRequest, choices_block
+from apps.pipeline.choices import AI_TASKS, ExtractionRequest, choices_block
 from apps.pipeline.errors import PermanentError, PipelineError, RetryableError
 from apps.pipeline.schema import json_schema
 
@@ -42,6 +42,30 @@ _SUMMARY_LANGUAGE: dict[str, dict[str, str]] = {
         "{{omschrijving_taal}}": 'in eenvoudig Engels, gericht aan de lezer met "you"',
     },
 }
+# With the summary off its line is gone, and with it what stays as in the letter: then the
+# line of the actions says so. Dutch has nothing to keep apart.
+_ONLY_DESCRIPTIONS: dict[str, str] = {
+    "en": (
+        ' Alleen elke "omschrijving" schrijf je in het Engels; elke andere waarde en elke '
+        '"bron" neem je over zoals ze in de brief staan.'
+    ),
+}
+_ACTIONS_LINE = '- "acties"'
+# The lines of the prompt that belong to a task, by how they start: left out when it is off.
+_TASK_LINES: dict[str, tuple[str, ...]] = {
+    "summary": ('- "samenvatting_b1"',),
+    "actions": (_ACTIONS_LINE,),
+    "payment": ('- "factuur"', '- In "factuur"'),
+    "persons": ('- "op_naam_van"', '- "nieuwe_personen"'),
+}
+# The lines about a list to choose from: left out when the request holds no such list, as its
+# property is from the schema (`schema.json_schema`).
+_PERSONS_LINE = '- "op_naam_van"'
+_LABELS_LINE = '- "labels"'
+# The one line about both lists, and what is left of it with only one of them.
+_BOTH_LISTS = '- Kies bij "op_naam_van" en "labels"'
+_LABELS_ONLY = '- Kies bij "labels" nooit een label dat niet in de lijst staat.\n'
+_PERSONS_ONLY = '- Kies bij "op_naam_van" nooit een naam die niet in de lijst staat.\n'
 
 
 Clock = Callable[[], float]
@@ -153,7 +177,10 @@ class OpenAICompatibleProvider:
             "model": self.model,
             "temperature": 0,
             "messages": [
-                {"role": "system", "content": system_prompt(request.summary_language)},
+                {
+                    "role": "system",
+                    "content": instructions(request),
+                },
                 {"role": "user", "content": user_message(request)},
             ],
             "response_format": {
@@ -236,7 +263,7 @@ class AnthropicProvider:
             response = self._client.messages.create(
                 model=self.model,
                 max_tokens=_MAX_OUTPUT_TOKENS,
-                system=system_prompt(request.summary_language),
+                system=instructions(request),
                 messages=[{"role": "user", "content": user_message(request)}],
                 output_config={"format": {"type": "json_schema", "schema": json_schema(request)}},
             )
@@ -260,11 +287,46 @@ class AnthropicProvider:
         raise error from None
 
 
+def instructions(request: ExtractionRequest) -> str:
+    """The instructions that go with `request`: they ask for exactly the fields of its schema."""
+    return system_prompt(
+        request.summary_language,
+        request.tasks,
+        persons=bool(request.persons),
+        labels=bool(request.labels),
+    )
+
+
 @cache
-def system_prompt(summary_language: str = "nl") -> str:
-    """The instructions, with the summary and descriptions asked in `summary_language`
-    (Dutch for a language it does not know)."""
-    prompt = _PROMPT.read_text(encoding="utf-8")
+def system_prompt(
+    summary_language: str = "nl",
+    tasks: frozenset[str] = frozenset(AI_TASKS),
+    *,
+    persons: bool = True,
+    labels: bool = True,
+) -> str:
+    """The instructions for `tasks` only, with the summary and descriptions asked in
+    `summary_language` (Dutch for a language it does not know). `persons` and `labels`: whether
+    the request holds that list to choose from."""
+    persons = persons and "persons" in tasks
+    off = tuple(start for task in AI_TASKS if task not in tasks for start in _TASK_LINES[task])
+    if not persons:
+        off += (_PERSONS_LINE,)
+    if not labels:
+        off += (_LABELS_LINE,)
+    if not persons and not labels:
+        off += (_BOTH_LISTS,)
+    lines = _PROMPT.read_text(encoding="utf-8").splitlines(keepends=True)
+    kept = []
+    for line in lines:
+        if line.startswith(off):
+            continue
+        if line.startswith(_BOTH_LISTS) and not (persons and labels):
+            line = _PERSONS_ONLY if persons else _LABELS_ONLY
+        elif "summary" not in tasks and line.startswith(_ACTIONS_LINE):
+            line = line.rstrip("\n") + _ONLY_DESCRIPTIONS.get(summary_language, "") + "\n"
+        kept.append(line)
+    prompt = "".join(kept)
     for token, text in _SUMMARY_LANGUAGE.get(summary_language, _SUMMARY_LANGUAGE["nl"]).items():
         prompt = prompt.replace(token, text)
     return prompt

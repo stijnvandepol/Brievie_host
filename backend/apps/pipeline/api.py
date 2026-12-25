@@ -14,11 +14,17 @@ from apps.common.net import valid_client_ip
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.common.throttling import CallerThrottle
 from apps.pipeline import preview, send_log, settings_service
+from apps.pipeline.choices import AI_TASKS
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.preview import RequestPreview
 from apps.pipeline.schemas import (
     AiAutopilotIn,
     AiAutopilotOut,
+    AiChoicesIn,
+    AiChoicesOut,
+    AiLetterRequestOut,
+    AiPauseIn,
+    AiPrivacyChangePreviewIn,
     AiPrivacyIn,
     AiPrivacyOut,
     AiPrivacySampleIn,
@@ -36,6 +42,8 @@ from apps.pipeline.settings_service import (
     AiSettingsError,
     AutopilotError,
     ConsentRequiredError,
+    PauseNeedsAiError,
+    Privacy,
     PrivacyError,
 )
 from apps.workspaces.deps import workspace_member
@@ -55,7 +63,8 @@ API = "api"
     description=(
         "How the workspace's letters are read: `off`, `external` or `local`. For "
         "`external` also the supplier, the host the text goes to and since when "
-        "(the moment of consent). An administrator also gets the model. No full "
+        "(the moment of consent). `paused`: nothing goes to the AI until an administrator "
+        "lets it go on (`pauseAi`). An administrator also gets the model. No full "
         "address and no key."
     ),
 )
@@ -95,16 +104,19 @@ def list_ai_suppliers(request: HttpRequest, workspace_id: UUID) -> list[AiSuppli
     response={
         200: AiSettingsPreviewOut,
         404: ErrorOut,
+        429: ErrorOut,
         **SESSION_WRITE_ERRORS,
         **BODY_ERRORS,
     },
     auth=session_auth,
+    throttle=CallerThrottle("ai_settings_preview", "60/10m"),
     operation_id="previewAiSettings",
     description=(
         "Check AI settings without saving them. Web session only: a bearer token answers "
         "401 not_authenticated. When saving them needs consent, "
         "`notice` is the text to show (the same `configure_ai` prints) and `address` "
-        "is what to send back as `consent_address`. Administrators only."
+        "is what to send back as `consent_address`, `fingerprint` as `consent_fingerprint`. "
+        "Administrators only."
     ),
 )
 def preview_ai_settings(
@@ -123,7 +135,10 @@ def preview_ai_settings(
     except AiSettingsError as exc:
         raise _invalid(exc) from exc
     return AiSettingsPreviewOut(
-        needs_consent=preview.needs_consent, notice=preview.notice, address=preview.address
+        needs_consent=preview.needs_consent,
+        notice=preview.notice,
+        address=preview.address,
+        fingerprint=preview.fingerprint,
     )
 
 
@@ -145,8 +160,13 @@ def preview_ai_settings(
         "answers 401 not_authenticated. Administrators only. Switching to an "
         "external address without consent in force answers 409 `ai_consent_required` "
         "unless `consent_address` is exactly the address these settings lead to: first "
-        "show the notice of `previewAiSettings`. Without `api_key` the stored key stays, "
-        "at the same address only. The key is never returned."
+        "show the notice of `previewAiSettings` and send its `fingerprint` back as "
+        "`consent_fingerprint`. The same answer, and nothing stored, when that consent comes "
+        "without it or something else would be agreed to now. Leaving the own "
+        "network (also for `off`) with the preset `strict` switches the label names off. "
+        "`off` ends a pause (`pauseAi`); another service or model keeps it. "
+        "Without `api_key` the stored key stays, at the same address only. "
+        "The key is never returned."
     ),
 )
 def update_ai_settings(
@@ -165,19 +185,24 @@ def update_ai_settings(
                 user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
             ),
             consent_address=payload.consent_address,
+            consent_fingerprint=payload.consent_fingerprint,
         )
     except ConsentRequiredError as exc:
-        raise ApiError(
-            409,
-            "ai_consent_required",
-            _("Lees eerst wat er naar de AI-dienst gaat en geef akkoord."),
-        ) from exc
+        raise _consent_required() from exc
     except AiSettingsError as exc:
         raise _invalid(exc) from exc
     return AiStatusOut.from_status(
         settings_service.status(workspace_id),
         with_model=True,
         autopilot=settings_service.autopilot(workspace_id),
+    )
+
+
+def _consent_required() -> ApiError:
+    return ApiError(
+        409,
+        "ai_consent_required",
+        _("Lees eerst wat er naar de AI-dienst gaat en geef akkoord."),
     )
 
 
@@ -189,6 +214,7 @@ def _autopilot_out(workspace_id: UUID) -> AiAutopilotOut:
         allowed=state.allowed,
         notice=settings_service.autopilot_notice(),
         notice_outdated=state.notice_outdated,
+        confirm_needs=list(state.confirm_needs),
     )
 
 
@@ -199,7 +225,8 @@ def _autopilot_out(workspace_id: UUID) -> AiAutopilotOut:
     description=(
         "The AI autopilot of the workspace: whether letters are put under persons and "
         "labels (`auto_organise`) and confirmed (`auto_confirm`) without anybody checking "
-        "first, whether the server `allowed` it, and the `notice` to agree to. Any member."
+        "first, whether the server `allowed` it, and the `notice` to agree to. "
+        "`confirm_needs`: the tasks that are off and that confirming needs. Any member."
     ),
 )
 def get_ai_autopilot(request: HttpRequest, workspace_id: UUID) -> AiAutopilotOut:
@@ -218,14 +245,17 @@ def get_ai_autopilot(request: HttpRequest, workspace_id: UUID) -> AiAutopilotOut
         **BODY_ERRORS,
     },
     auth=session_auth,
-    throttle=CallerThrottle("ai_autopilot", "10/10m"),
+    throttle=CallerThrottle("ai_autopilot", "30/10m"),
     operation_id="updateAiAutopilot",
     description=(
         "Switch the AI autopilot on or off. Web session only: a bearer token answers 401 "
-        "not_authenticated. Administrators only. A switch that goes on needs "
+        "not_authenticated. Administrators only. Only the switches in the body change. A "
+        "switch that goes on needs "
         "`acknowledged` (409 `ai_autopilot_ack_required`), AI on for the workspace "
         "(409 `ai_autopilot_needs_ai`) and the server's permission (409 "
-        "`ai_autopilot_forbidden`). Switching off always works. Switching AI off or "
+        "`ai_autopilot_forbidden`). `auto_confirm` also needs the tasks `actions`, `payment` "
+        "and `persons` of `updateAiChoices` (409 `ai_autopilot_needs_tasks`). "
+        "Switching off always works. Switching AI off or "
         "agreeing to another AI address also switches both off. `acknowledged` with a "
         "switch on records that the current `notice` was agreed to (clears "
         "`notice_outdated`), also when no switch changes."
@@ -250,6 +280,10 @@ def update_ai_autopilot(
             "ack_required": _("Lees eerst wat de autopilot doet en geef akkoord."),
             "needs_ai": _("Zet eerst AI aan voor deze werkruimte."),
             "forbidden": _("De beheerder van deze server staat de autopilot niet toe."),
+            "needs_tasks": _(
+                "Zet eerst taken en termijnen, betaalgegevens en personen herkennen aan. Zonder "
+                "die drie kan Brievie een brief niet zelf bevestigen."
+            ),
         }
         raise ApiError(
             409,
@@ -360,8 +394,9 @@ def _privacy_out(workspace_id: UUID, *, admin: bool) -> AiPrivacyOut:
         "(`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask "
         "(`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` "
         "and whether it `applies` (only to an external service). `label_names`: whether the "
-        "names of the labels go along (never under `strict`). `more_notice` is what to agree "
-        "to before another choice than `full` that sends more. `notice` is what to "
+        "names of the labels go along, as stored. `more_notice` is what to agree "
+        "to before another choice than `full` that sends more, without naming it "
+        "(`previewAiPrivacyChange` does). `notice` is what to "
         "agree to before choosing `full`: for an administrator with an external service whose "
         "consent is in force the whole external notice (version `notice_version`) for that "
         "service, else what each preset sends (never the model or full address to a member "
@@ -385,19 +420,26 @@ def get_ai_privacy(request: HttpRequest, workspace_id: UUID) -> AiPrivacyOut:
         **BODY_ERRORS,
     },
     auth=session_auth,
-    throttle=CallerThrottle("ai_privacy", "20/10m"),
+    throttle=CallerThrottle("ai_privacy", "60/10m"),
     operation_id="updateAiPrivacy",
     description=(
         "Set the privacy preset and its categories. Web session only: a bearer token "
-        "answers 401 not_authenticated. Administrators only. A choice that sends more than "
-        "what is in force needs `acknowledged` (409 `ai_privacy_ack_required`): `full` (the "
-        "whole text with only the BSN masked) after `notice`; `masked` after `strict`, a "
-        "category switched off or `label_names` switched on after `more_notice`; also to keep "
-        "a choice when `notice_outdated`. A choice that sends less never asks. An "
+        "answers 401 not_authenticated. Administrators only. A choice that lets an external "
+        "service get more than what is in force needs `acknowledged` (409 "
+        "`ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`: `full` (the "
+        "whole text with only the BSN masked), `masked` after `strict`, a category switched "
+        "off or `label_names` switched on; also to keep a choice when `notice_outdated`. The "
+        "agreement covers the whole stored choice. A choice that sends less never asks. "
+        "Another preset sets `label_names` to its default (off under `strict`) unless it is "
+        "given. `consent_fingerprint`: the `fingerprint` that came with that notice. An agreement "
+        "that is needed and comes without it, or for something else than what would be stored "
+        "now (the service or a choice changed since), answers 409 `ai_consent_required` and "
+        "nothing is stored. An "
         "unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` "
         "without `names` 422 `ai_privacy_names_required` (names are always masked there). "
         "Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is "
-        "off or local; it applies to an external service only."
+        "off or local, without a question: it applies to an external service only, and "
+        "consent for that names everything that is on."
     ),
 )
 def update_ai_privacy(
@@ -414,10 +456,62 @@ def update_ai_privacy(
             actor=Actor(
                 user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
             ),
+            consent_fingerprint=payload.consent_fingerprint,
         )
+    except ConsentRequiredError as exc:
+        raise _consent_required() from exc
     except PrivacyError as exc:
         raise _privacy_invalid(exc) from exc
     return _privacy_out(workspace_id, admin=True)
+
+
+@router.post(
+    f"{_AI}/privacy/preview",
+    response={
+        200: AiSettingsPreviewOut,
+        404: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=CallerThrottle("ai_privacy_preview", "60/10m"),
+    operation_id="previewAiPrivacyChange",
+    description=(
+        "What saving a change would ask, without saving it. With `preset`: the same body as "
+        "`updateAiPrivacy`. Without it: the switches of `updateAiChoices`, with `label_names` "
+        "for `labels`. When the change needs an agreement, "
+        "`notice` is the text to show: it names the whole choice as it would be stored, also "
+        "what waited for a newer notice, since the agreement covers all of it. `fingerprint` is "
+        "what to send back as `consent_fingerprint`: it fits only a save that stores exactly "
+        "this choice, so send every switch that is saved along. With `preset` and switches "
+        "together it fits the last of the two saves. `address`: the external service (empty "
+        "when none applies). Web "
+        "session only: a bearer token answers 401 not_authenticated. Administrators only. 422 "
+        "as `updateAiPrivacy`."
+    ),
+)
+def preview_ai_privacy_change(
+    request: HttpRequest, workspace_id: UUID, payload: AiPrivacyChangePreviewIn
+) -> AiSettingsPreviewOut:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    try:
+        found = settings_service.preview_change(
+            workspace_id=workspace_id,
+            workspace_name=membership.workspace.name,
+            preset=payload.preset,
+            categories=payload.categories,
+            label_names=payload.label_names,
+            switches=payload.dict(include=set(AI_TASKS), exclude_none=True),
+        )
+    except PrivacyError as exc:
+        raise _privacy_invalid(exc) from exc
+    return AiSettingsPreviewOut(
+        needs_consent=found.needs_consent,
+        notice=found.notice,
+        address=found.address,
+        fingerprint=found.fingerprint,
+    )
 
 
 def _privacy_invalid(error: PrivacyError) -> ApiError:
@@ -427,6 +521,125 @@ def _privacy_invalid(error: PrivacyError) -> ApiError:
     if error.reason == "names_required":
         return ApiError(422, "ai_privacy_names_required", message)
     return ApiError(422, "ai_privacy_invalid", message)
+
+
+def _choices_out(found: Privacy) -> AiChoicesOut:
+    return AiChoicesOut(
+        summary="summary" in found.tasks,
+        actions="actions" in found.tasks,
+        payment="payment" in found.tasks,
+        labels=found.label_names_in_force,
+        persons="persons" in found.tasks,
+        paused=found.paused,
+        differs=list(settings_service.deviations(found)),
+    )
+
+
+@router.get(
+    f"{_AI}/choices",
+    response={200: AiChoicesOut, 404: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    operation_id="getAiChoices",
+    description=(
+        "What the AI does with a letter: `summary`, `actions` (tasks and deadlines), "
+        "`payment`, `persons` (whose letter it is) and `labels` (whether it gets the label "
+        "names to choose from), for an external service and on the own network. `differs`: "
+        "codes of where the choices in force differ from the standard of the privacy preset. "
+        "Any member, web session only: a bearer token answers 401 not_authenticated."
+    ),
+)
+def get_ai_choices(request: HttpRequest, workspace_id: UUID) -> AiChoicesOut:
+    workspace_member(request, workspace_id)
+    return _choices_out(settings_service.privacy(workspace_id))
+
+
+@router.put(
+    f"{_AI}/choices",
+    response={
+        200: AiChoicesOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=CallerThrottle("ai_choices", "60/10m"),
+    operation_id="updateAiChoices",
+    description=(
+        "Switch what the AI does on or off. Web session only: a bearer token answers 401 "
+        "not_authenticated. Administrators only. Only the switches in the body change. "
+        "`labels` or `persons` on lets an external service get more: that needs "
+        "`acknowledged` (409 `ai_privacy_ack_required`) after the notice of "
+        "`previewAiPrivacyChange`; the agreement covers the whole stored choice, and "
+        "`consent_fingerprint` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). "
+        "Switching off never asks, nor does any switch while AI is off or on the own "
+        "network. With `actions`, `payment` or `persons` off, `auto_confirm` of "
+        "`updateAiAutopilot` goes off too, and stays off when they come back. "
+        "Every change is in the audit log."
+    ),
+)
+def update_ai_choices(
+    request: HttpRequest, workspace_id: UUID, payload: AiChoicesIn
+) -> AiChoicesOut:
+    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    try:
+        found = settings_service.configure_tasks(
+            workspace_id=workspace_id,
+            changes=payload.dict(
+                exclude={"acknowledged", "consent_fingerprint"}, exclude_none=True
+            ),
+            acknowledged=payload.acknowledged,
+            actor=Actor(
+                user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
+            ),
+            consent_fingerprint=payload.consent_fingerprint,
+        )
+    except ConsentRequiredError as exc:
+        raise _consent_required() from exc
+    except PrivacyError as exc:
+        raise _privacy_invalid(exc) from exc
+    return _choices_out(found)
+
+
+@router.put(
+    f"{_AI}/pause",
+    response={
+        200: AiChoicesOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=CallerThrottle("ai_pause", "60/10m"),
+    operation_id="pauseAi",
+    description=(
+        "Pause the AI or let it go on. Web session only: a bearer token answers 401 "
+        "not_authenticated. Administrators only. While `paused` nothing goes to the AI, on "
+        "the own network neither, and new letters are read without it (`ai_kept_reason` "
+        "`paused`); they are not sent later by themselves. A request that already left "
+        "cannot be stopped. The service, key, agreement and choices stay, and going on needs "
+        "no new agreement. A pause while AI is off answers 409 `ai_pause_needs_ai`; `paused` "
+        "false always works. Every change is in the audit log."
+    ),
+)
+def pause_ai(request: HttpRequest, workspace_id: UUID, payload: AiPauseIn) -> AiChoicesOut:
+    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    try:
+        settings_service.set_paused(
+            workspace_id=workspace_id,
+            paused=payload.paused,
+            actor=Actor(
+                user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
+            ),
+        )
+    except PauseNeedsAiError as exc:
+        raise ApiError(
+            409, "ai_pause_needs_ai", _("Zet eerst AI aan voor deze werkruimte.")
+        ) from exc
+    return _choices_out(settings_service.privacy(workspace_id))
 
 
 def _preview_out(found: RequestPreview) -> AiRequestPreviewOut:
@@ -466,7 +679,8 @@ def _preview_out(found: RequestPreview) -> AiRequestPreviewOut:
         "`preset` and `categories`, before they are saved: the text as sent, the person "
         "and label lists, the counts and whether the last guard would stop it. The sample "
         "is addressed to the workspace's first person and carries the workspace's own "
-        "person and label lists; nothing else of the workspace. Web session only (401 for "
+        "person and label lists; nothing else of the workspace. `persons`: with or without the "
+        "list of persons, before that switch is saved. Web session only (401 for "
         "a bearer token), administrators only. Computed now, never stored; Cache-Control: "
         "no-store. 422 `ai_privacy_invalid` for an unknown preset or category."
     ),
@@ -482,6 +696,7 @@ def preview_ai_privacy_sample(
             preset=payload.preset,
             categories=payload.categories,
             label_names=payload.label_names,
+            persons_task=payload.persons,
         )
     except PrivacyError as exc:
         raise _privacy_invalid(exc) from exc
@@ -492,7 +707,8 @@ def preview_ai_privacy_sample(
     "/workspaces/{workspace_id}/documents/{document_id}/ai-preview",
     response={200: AiRequestPreviewOut, 404: ErrorOut, 429: ErrorOut, **AUTH_ERRORS},
     auth=session_auth,
-    throttle=CallerThrottle("ai_request_preview", "60/10m"),
+    # One count for all letters: masking one takes real work.
+    throttle=CallerThrottle("ai_request_preview", "60/10m", per_path=False),
     operation_id="previewAiRequest",
     description=(
         '"Wat ziet de AI?": what the workspace\'s AI service would get for this letter now, '
@@ -512,3 +728,28 @@ def preview_ai_request(
     response["Cache-Control"] = "no-store"
     found = preview.letter_preview(membership, document_id, today=timezone.localdate())
     return _preview_out(found)
+
+
+@router.get(
+    "/workspaces/{workspace_id}/documents/{document_id}/ai-requests",
+    response={200: list[AiLetterRequestOut], 404: ErrorOut, 429: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    throttle=CallerThrottle("ai_letter_requests", "60/10m"),
+    operation_id="listDocumentAiRequests",
+    description=(
+        "When this letter went to an AI service: one row per request that left, newest first, "
+        f"at most {send_log.LETTER_LIMIT}, with the service, the privacy preset, how many values "
+        "went as codes (no counts under `strict`) and which kinds went readable; "
+        "never text or names. A letter that was "
+        "kept from the AI has no row for that. Any member who may read the letter (404 "
+        "`document_not_found` otherwise, also for a letter in the trash, as for a letter that "
+        f"does not exist). Rows older than {send_log.RETENTION_DAYS} days are removed. Web "
+        "session only (401 for a bearer token). Cache-Control: no-store."
+    ),
+)
+def list_document_ai_requests(
+    request: HttpRequest, response: HttpResponse, workspace_id: UUID, document_id: UUID
+) -> list[AIRequestLog]:
+    membership = workspace_member(request, workspace_id)
+    response["Cache-Control"] = "no-store"
+    return send_log.letter_entries(membership, document_id)

@@ -72,6 +72,14 @@ def _sanne(workspace: Workspace) -> Person:
         )
 
 
+def _not_named(workspace: Workspace) -> str:
+    """A person of the workspace whom `LETTER` does not name."""
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return Person.objects.create(
+            workspace=workspace, display_name="Bram Oosterling"
+        ).display_name
+
+
 def _admin_id(workspace: Workspace) -> object:
     with workspace_context(workspace.id, actor=SYSTEM):
         return Membership.objects.get(workspace=workspace, role=Membership.Role.ADMIN).user_id
@@ -227,16 +235,53 @@ def test_strict_sends_roles_no_sender_and_no_label_names(ws_a: Workspace) -> Non
     assert _log(ws_a)[0].preset == "strict"
 
 
+def test_labels_under_strict_wait_for_notice_4(ws_a: Workspace) -> None:
+    """Notice 3 said that Streng never sends the names of labels. What was agreed to under it
+    (addresses stay readable) goes on."""
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "strict", ["names", "contact", "numbers"])
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Label.objects.create(workspace=ws_a, name="Scheiding")
+        Label.objects.create(workspace=ws_a, name="Mevrouw Hendriks")
+        AISettings.objects.update(external_notice_version=3, privacy_label_names=True)
+        waiting = settings_service.privacy(ws_a.id)
+    provider = FakeProvider(_quiet, _quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        settings_service.configure_tasks(
+            workspace_id=ws_a.id,
+            changes={"labels": True},
+            acknowledged=True,
+            actor=settings_service.Actor(),
+        )
+    run(ws_a, _letter(ws_a), provider)
+
+    assert (waiting.notice_outdated, waiting.in_force) == (True, "strict")
+    assert waiting.categories_in_force == ("contact", "names", "numbers")
+    first, second = provider.requests
+    assert first.labels == ()
+    assert "3571 KB" in user_message(first)
+    names = [choice.name for choice in second.labels]
+    assert "Scheiding" in names
+    # A name after a title is a code under Streng, so such a label stays back.
+    assert "Mevrouw Hendriks" not in names
+
+
 def test_full_sends_the_whole_text_with_only_the_bsn_masked(ws_a: Workspace) -> None:
     external_with_consent(ws_a)
     choose_privacy(ws_a, "full")
     _sanne(ws_a)
+    other = _not_named(ws_a)
     document = _letter(ws_a)
     provider = FakeProvider(_quiet)
 
     run(ws_a, document, provider)
 
     sent = _sent(provider)
+    [request] = provider.requests
+    assert [choice.name for choice in request.persons] == ["Sanne Verbeek"]
+    assert other not in sent
     assert "S. Verbeek" in sent
     assert "030-2345678" in sent
     assert BSN not in sent
@@ -271,6 +316,7 @@ def test_local_reads_the_whole_text_whatever_preset_is_stored(ws_a: Workspace) -
             api_key=None,
         )
     _sanne(ws_a)
+    other = _not_named(ws_a)
     document = _letter(ws_a)
     provider = FakeProvider(_quiet)
     provider.name = "local"
@@ -278,6 +324,9 @@ def test_local_reads_the_whole_text_whatever_preset_is_stored(ws_a: Workspace) -
     run(ws_a, document, provider)
 
     assert "S. Verbeek" in _sent(provider)
+    # The own network gets every person, also one the letter does not name.
+    [request] = provider.requests
+    assert {"Sanne Verbeek", other} <= {choice.name for choice in request.persons}
     with workspace_context(ws_a.id, actor=SYSTEM):
         assert settings_service.privacy(ws_a.id).preset == "strict"
 

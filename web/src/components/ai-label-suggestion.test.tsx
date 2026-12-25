@@ -43,7 +43,14 @@ function aiPage(mode: string, labels: Label[], role: "admin" | "member" = "admin
   server.use(
     asRole(role),
     ...loggedInHandlers(),
-    http.get(`${base}/ai`, () => HttpResponse.json({ mode, supplier: "mistral" })),
+    http.get(`${base}/ai`, () =>
+      HttpResponse.json({
+        mode,
+        supplier: "mistral",
+        host: "api.mistral.ai",
+        since: "2026-11-17T14:39:59.238Z",
+      }),
+    ),
     http.get(`${base}/ai/suppliers`, () => HttpResponse.json([])),
     http.get(`${base}/ai/autopilot`, () =>
       HttpResponse.json({ allowed: true, auto_organise: false, auto_confirm: false, notice: "" }),
@@ -109,17 +116,39 @@ describe("the suggestion", () => {
     expect(screen.getByRole("button", { name: "Schulden op Nooit naar AI zetten" })).toBeVisible();
   });
 
+  it("does not say during a pause that letters go to the AI now", async () => {
+    aiPage("external", [zorg]);
+    server.use(http.get(`${base}/ai`, () => HttpResponse.json({ mode: "external", paused: true })));
+    renderApp(path);
+    expect(
+      await screen.findByText(/^De AI staat op pauze, dus er gaat nu niets weg\. Deze labels/),
+    ).toBeVisible();
+    expect(screen.queryByText(/^Deze labels lijken/)).not.toBeInTheDocument();
+  });
+
+  it("does not say without an agreement that letters go to the AI now", async () => {
+    aiPage("external", [zorg]);
+    server.use(http.get(`${base}/ai`, () => HttpResponse.json({ mode: "external", since: null })));
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        /^Er is nog geen akkoord voor de AI-dienst, dus er gaat nu niets weg/,
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/^Deze labels lijken/)).not.toBeInTheDocument();
+  });
+
   it("is gone once every sensitive label is marked", async () => {
     aiPage("external", [belasting, { ...zorg, never_to_ai: true }]);
     renderApp(path);
-    await screen.findByRole("heading", { name: "Verzendlogboek AI" });
+    await screen.findByRole("heading", { name: "4. Wat is er verstuurd?" });
     expect(screen.queryByRole("heading", { name: "Gevoelige labels" })).not.toBeInTheDocument();
   });
 
   it("is not shown while letters go to no AI service on the internet", async () => {
     aiPage("local", [zorg]);
     renderApp(path);
-    await screen.findByRole("heading", { name: "Verzendlogboek AI" });
+    await screen.findByRole("heading", { name: "4. Wat is er verstuurd?" });
     expect(screen.queryByRole("heading", { name: "Gevoelige labels" })).not.toBeInTheDocument();
   });
 
@@ -131,7 +160,7 @@ describe("the suggestion", () => {
     expect(screen.queryByRole("heading", { name: "Gevoelige labels" })).not.toBeInTheDocument();
     cleanup();
     renderApp(path);
-    await screen.findByRole("heading", { name: "Verzendlogboek AI" });
+    await screen.findByRole("heading", { name: "4. Wat is er verstuurd?" });
     expect(screen.queryByRole("heading", { name: "Gevoelige labels" })).not.toBeInTheDocument();
   });
 

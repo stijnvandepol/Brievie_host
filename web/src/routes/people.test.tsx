@@ -29,16 +29,70 @@ function rowOf(name: string) {
   return screen.findByRole("row", { name: new RegExp(`^${name}`) });
 }
 
+/** Since when an administrator agreed to the AI service. */
+const SINCE = "2026-11-17T14:39:59.238Z";
+
 describe("Mensen", () => {
   it("says persons' names go along only as a code under Gemaskeerd", async () => {
     // The default privacy answer (test-server) is Gemaskeerd in force.
-    server.use(...aiHandlers("external"), ...loggedInHandlers(), ...peopleHandlers());
+    server.use(
+      ...aiHandlers("external", { since: SINCE }),
+      ...loggedInHandlers(),
+      ...peopleHandlers(),
+    );
     renderApp(path);
     expect(
       await screen.findByText(
         "Je gebruikt een AI-dienst op internet. Namen van personen gaan als code mee, zoals [PERSOON_1], als Brievie ze herkent.",
       ),
     ).toBeInTheDocument();
+  });
+
+  it("says that only recognised persons and their namesakes go by name under Volledig", async () => {
+    server.use(
+      ...aiHandlers("external", { since: SINCE }),
+      ...loggedInHandlers(),
+      ...peopleHandlers(),
+      http.get(`*/api/v1/workspaces/${workspace.id}/ai/privacy`, () =>
+        HttpResponse.json({ preset: "full", in_force: "full", applies: true, categories: [] }),
+      ),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "Je gebruikt een AI-dienst op internet. Herkent Brievie een persoon van deze pagina in een brief die de AI leest, dan gaat die naam mee, en ook die van naamgenoten.",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("says during a pause that no names go now", async () => {
+    server.use(
+      ...aiHandlers("external", { paused: true }),
+      ...loggedInHandlers(),
+      ...peopleHandlers(),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI en privacy.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();
+  });
+
+  it("says without an agreement that no names go, and leads to AI en privacy", async () => {
+    server.use(...aiHandlers("external"), ...loggedInHandlers(), ...peopleHandlers());
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "Er is nog geen akkoord voor de AI-dienst. Er gaat niets naar een AI, ook geen namen, tot een beheerder akkoord geeft.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Naar AI en privacy" })).toHaveAttribute(
+      "href",
+      `/w/${workspace.id}/ai`,
+    );
   });
 
   it("shows one nav item Mensen and no Leden or Personen", async () => {

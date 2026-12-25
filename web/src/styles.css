@@ -1338,6 +1338,8 @@ input[type="checkbox"]:checked:disabled {
   align-items: center;
   gap: var(--s-s);
   min-height: var(--control-height);
+  /* One line fills the height exactly; a name that wraps keeps the same room above its hint. */
+  padding-block: calc((var(--control-height) - var(--body-line)) / 2);
   cursor: pointer;
 }
 
@@ -2674,6 +2676,15 @@ input[type="checkbox"]:checked:disabled {
   align-items: flex-start;
 }
 
+/* The two blocks under a letter that open: who can see it, and what went to the AI. */
+.letter-access {
+  padding: var(--s-m) var(--s-l);
+}
+
+.letter-access > summary {
+  cursor: pointer;
+}
+
 .letter-text {
   padding: 0;
 }
@@ -2686,6 +2697,10 @@ input[type="checkbox"]:checked:disabled {
   font-weight: var(--weight-semibold);
   cursor: pointer;
   list-style: none;
+}
+
+.letter-access[open] > summary {
+  margin-bottom: var(--s-s);
 }
 
 .letter-text summary::-webkit-details-marker {
@@ -3779,8 +3794,8 @@ tr.unread th,
   gap: var(--s-s);
 }
 
-/* AI page: Privacy (the presets, the categories and the sample beside them). */
-.ai-privacy-intro {
+/* AI page, "Wat gaat mee?": the kinds and the sample beside them. */
+.ai-block-note {
   margin: 0;
 }
 
@@ -3790,37 +3805,12 @@ tr.unread th,
   width: 100%;
 }
 
-/* In the page's order: the choice, "Wat ziet de AI?", then the save button, so a phone or
-   tablet shows what leaves before saving. Wide, the sample stands beside both. */
+/* The sample under the choice; wide, beside it. */
 @media (min-width: 1024px) {
   .privacy-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
     align-items: start;
-    row-gap: var(--s-l);
   }
-
-  .privacy-layout > .privacy-choice {
-    grid-column: 1;
-    grid-row: 1;
-  }
-
-  .privacy-layout > .privacy-save {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .privacy-layout > .ai-sample {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
-}
-
-.privacy-save {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-l);
-  min-width: 0;
 }
 
 .privacy-choice {
@@ -4031,4 +4021,180 @@ tr.unread th,
   .ai-text {
     transition: none;
   }
+}
+
+/* AI en privacy: the stand on top, then blocks that open (`AiSection`). */
+.ai-stand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-l);
+}
+
+.ai-stand-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-m);
+}
+
+.ai-stand-now {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.ai-stand-now p,
+.ai-stand-note {
+  margin: 0;
+}
+
+.ai-stand-sentence {
+  display: flex;
+  gap: var(--s-s);
+  font-size: var(--title-size);
+  line-height: var(--title-line);
+}
+
+/* Four in a row, two on a phone. */
+.ai-stand-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+}
+
+.ai-section {
+  padding: 0;
+}
+
+.ai-section-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-s);
+  min-height: 44px;
+  padding: var(--s-m) var(--s-l);
+  cursor: pointer;
+  list-style: none;
+}
+
+.ai-section-summary::-webkit-details-marker {
+  display: none;
+}
+
+.ai-section-summary::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.ai-section[open] .ai-section-summary::before {
+  transform: rotate(45deg);
+}
+
+.ai-section[open] .ai-section-summary {
+  border-bottom: 1px solid var(--neutral-stroke2);
+}
+
+.ai-section-summary h2 {
+  margin: 0;
+}
+
+.ai-section-now {
+  min-width: 0;
+  color: var(--neutral-fg2);
+  overflow-wrap: anywhere;
+}
+
+.ai-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-l);
+  padding: var(--s-l);
+}
+
+.ai-section-body > p {
+  margin: 0;
+}
+
+/* A part of a block with its own heading. */
+.ai-part,
+.ai-toggles {
+  display: grid;
+  gap: var(--s-s);
+  min-width: 0;
+}
+
+.ai-part {
+  padding-top: var(--s-l);
+  border-top: 1px solid var(--neutral-stroke2);
+}
+
+.ai-part > h3,
+.ai-part > p {
+  margin-block-start: 0;
+}
+
+/* What is fixed, or what a member reads: the name, how it stands, and what that means. */
+.ai-fact {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s-xxs) var(--s-m);
+  padding-block: var(--s-s);
+}
+
+.ai-fact-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-fact-value {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-xs);
+  color: var(--neutral-fg2);
+}
+
+.ai-fact-more {
+  display: grid;
+  flex: 1 0 100%;
+  gap: var(--s-xs);
+  min-width: 0;
+  color: var(--neutral-fg3);
+  font-size: var(--caption-size);
+  line-height: var(--caption-line);
+}
+
+.ai-fact-more p {
+  margin: 0;
+}
+
+.ai-kept-labels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-xs);
+}
+
+/* A long name of a label wraps here instead of making the page wider. */
+.ai-kept-labels .label-chip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Its line is kept, so nothing moves when a save starts or ends. */
+.ai-saving {
+  min-height: var(--caption-line);
+  margin: 0;
+}
+
+.ai-always {
+  display: grid;
+  gap: var(--s-s);
+}
+
+.ai-always-point {
+  display: flex;
+  gap: var(--s-s);
 }

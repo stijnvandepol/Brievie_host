@@ -8,6 +8,7 @@ from apps.pipeline import settings_service
 from apps.pipeline.models import AIConsentEvent, AISettings
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
+from tests.ai_privacy_support import agree_to_service
 from tests.documents_support import admin_of, bearer_for
 from tests.factories import UserFactory
 from tests.helpers import post_json
@@ -111,6 +112,7 @@ def test_the_contract_says_the_ai_settings_are_web_session_only() -> None:
     for path, method in (
         ("/api/v1/workspaces/{workspace_id}/ai", "put"),
         ("/api/v1/workspaces/{workspace_id}/ai/preview", "post"),
+        ("/api/v1/workspaces/{workspace_id}/ai/pause", "put"),
     ):
         operation = paths[path][method]
         assert operation["security"] == [{"SessionAuth": []}]
@@ -161,7 +163,7 @@ def test_preview_asks_nothing_for_off_local_or_a_consent_in_force(
         answer = preview(admin, ws_a, body).json()
         assert (answer["needs_consent"], answer["notice"]) == (False, "")
 
-    assert put(admin, ws_a, external()).status_code == 200
+    assert agree_to_service(admin, ws_a, external()).status_code == 200
     again = preview(admin, ws_a, {"mode": "external", "model": "mistral-large-latest"}).json()
     assert again["needs_consent"] is False
     other = preview(admin, ws_a, {"mode": "external", "supplier": "claude"}).json()
@@ -206,8 +208,20 @@ def test_a_consent_for_one_service_does_not_switch_on_another(
     assert stored(ws_a) is None
 
 
-def test_consent_switches_on_and_records_the_administrator(admin: Client, ws_a: Workspace) -> None:
+def test_a_consent_that_names_no_notice_stores_nothing(admin: Client, ws_a: Workspace) -> None:
     response = put(admin, ws_a, external())
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "ai_consent_required"
+    assert stored(ws_a) is None
+    assert events(ws_a) == []
+    # Once agreed to, another model at the same address needs no yes, so no fingerprint.
+    assert agree_to_service(admin, ws_a, external()).status_code == 200
+    assert put(admin, ws_a, external(model="mistral-large-latest")).status_code == 200
+
+
+def test_consent_switches_on_and_records_the_administrator(admin: Client, ws_a: Workspace) -> None:
+    response = agree_to_service(admin, ws_a, external())
 
     assert response.status_code == 200
     body = response.json()
@@ -228,7 +242,7 @@ def test_consent_switches_on_and_records_the_administrator(admin: Client, ws_a: 
 
 
 def test_switching_off_needs_no_consent(admin: Client, ws_a: Workspace) -> None:
-    put(admin, ws_a, external())
+    agree_to_service(admin, ws_a, external())
 
     response = put(admin, ws_a, {"mode": "off"})
 
@@ -236,7 +250,7 @@ def test_switching_off_needs_no_consent(admin: Client, ws_a: Workspace) -> None:
     assert response.json() == {
         "mode": "off", "supplier": None, "host": None, "since": None, "has_api_key": False,
         "model": None, "auto_organise": False, "auto_confirm": False, "autopilot_allowed": True,
-        "cloud_model": False,
+        "cloud_model": False, "paused": False,
     }  # fmt: skip
     assert [event.event for event in events(ws_a)] == ["granted", "switched_off"]
     # Switching on again asks again.
@@ -262,7 +276,7 @@ def test_the_key_is_in_no_response_and_no_log_line(
 
     responses = [
         preview(admin, ws_a, external()),
-        put(admin, ws_a, external()),
+        agree_to_service(admin, ws_a, external()),
         admin.get(f"/api/v1{ai_path(ws_a)}"),
         admin.get(f"/api/v1{ai_path(ws_a)}/suppliers"),
         # Refusals do not echo the body either.
@@ -283,7 +297,7 @@ def test_the_key_is_in_no_response_and_no_log_line(
 def test_another_model_at_the_same_address_keeps_the_stored_key(
     admin: Client, ws_a: Workspace
 ) -> None:
-    put(admin, ws_a, external())
+    agree_to_service(admin, ws_a, external())
     before = stored(ws_a)
     assert before is not None
 
@@ -298,9 +312,9 @@ def test_another_model_at_the_same_address_keeps_the_stored_key(
 
 
 def test_a_stored_key_never_moves_to_another_address(admin: Client, ws_a: Workspace) -> None:
-    put(admin, ws_a, external())
+    agree_to_service(admin, ws_a, external())
 
-    response = put(
+    response = agree_to_service(
         admin, ws_a, {"mode": "external", "supplier": "claude", "consent_address": CLAUDE}
     )
 
@@ -315,7 +329,7 @@ def test_a_stored_key_never_moves_to_another_address(admin: Client, ws_a: Worksp
 
 
 def test_external_without_any_key_is_refused(admin: Client, ws_a: Workspace) -> None:
-    response = put(admin, ws_a, {"mode": "external", "consent_address": MISTRAL})
+    response = agree_to_service(admin, ws_a, {"mode": "external", "consent_address": MISTRAL})
 
     assert response.status_code == 422
     assert stored(ws_a) is None
@@ -385,7 +399,7 @@ def test_somebody_else_cannot_use_up_the_administrators_attempts(
 
 
 def test_status_gives_the_model_so_a_form_can_keep_it(admin: Client, ws_a: Workspace) -> None:
-    put(admin, ws_a, external(model="mistral-large-latest"))
+    agree_to_service(admin, ws_a, external(model="mistral-large-latest"))
 
     assert admin.get(f"/api/v1{ai_path(ws_a)}").json()["model"] == "mistral-large-latest"
     put(admin, ws_a, {"mode": "off"})

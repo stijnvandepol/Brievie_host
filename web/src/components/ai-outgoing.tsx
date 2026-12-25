@@ -135,10 +135,15 @@ export function presetName(preset: string): string {
  * `isPrivate`: whether the letter is private now, where the caller knows. `excluded_private`
  * also holds a letter that a rule would make private (a proposed Zorg label, for one): it
  * must not read as private when everyone who sees the workspace's post can read it.
+ * `local`: the AI is on the own network, which may read a private letter. The server still says
+ * `excluded_private` for a private letter there, but what holds it back is "Niet naar AI" or a label.
  */
-function keptText(kept: string, isPrivate: boolean | undefined): string {
+function keptText(kept: string, isPrivate: boolean | undefined, local: boolean): string {
   switch (kept) {
     case "excluded_private":
+      if (local) {
+        return t`Deze brief staat op Niet naar AI, heeft een label dat op Nooit naar AI staat, of krijgt zo'n label van een regel. Brievie stuurt hem naar geen enkele AI, ook niet naar de AI op je eigen netwerk. Er gaat niets weg.`;
+      }
       return isPrivate === false
         ? t`Deze brief is nu niet privé. Een regel maakt hem waarschijnlijk privé, bijvoorbeeld omdat hij het label Zorg krijgt. Daarom stuurt Brievie hem niet naar een AI-dienst op internet. Er gaat niets weg.`
         : t`Deze brief is privé. Brievie stuurt hem niet naar een AI-dienst op internet. Er gaat niets weg.`;
@@ -150,10 +155,12 @@ function keptText(kept: string, isPrivate: boolean | undefined): string {
       return t`De laatste controle vond nog gegevens die niet weg mogen. Daarom stuurt Brievie deze brief niet naar de AI-dienst: hij wordt gelezen zonder AI.`;
     case "ai_off":
       return t`AI staat uit in deze werkruimte. Er gaat niets naar een AI.`;
+    case "paused":
+      return t`De AI staat op pauze. Er gaat niets weg.`;
     case "no_consent":
       return t`Er is nog geen akkoord voor deze AI-dienst. Er gaat niets weg tot een beheerder akkoord geeft.`;
     case "cloud_model":
-      return t`Het model dat bij AI is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen.`;
+      return t`Het model dat bij AI en privacy is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen.`;
     case "own_document":
       return t`Dit is een eigen document. Een AI leest eigen documenten niet.`;
     default:
@@ -224,12 +231,12 @@ export function OutgoingView({
 
   // Under Volledig the last check looks for a BSN only: no green "nothing found" there.
   const whole = preview.sends && !local && preview.preset === "full";
-  let verdict = keptText(preview.kept, isPrivate);
+  let verdict = keptText(preview.kept, isPrivate, local);
   if (preview.sends) {
     if (local) {
       verdict = t`De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code.`;
     } else if (whole) {
-      verdict = t`Bij Volledig gaat de hele tekst naar de AI-dienst, met alle namen. Alleen een BSN dat Brievie herkent, is vervangen door een code.`;
+      verdict = t`Bij Volledig gaat de tekst naar de AI-dienst met alle namen en gegevens die erin staan. Alleen een BSN dat Brievie herkent, is vervangen door een code.`;
     } else {
       verdict = t`De laatste controle vond niets meer dat Brievie herkent en een code moest worden. Een naam die Brievie niet kent, kan blijven staan. Zo zou de brief naar de AI-dienst gaan.`;
     }
@@ -276,14 +283,7 @@ export function OutgoingView({
           <Heading className="ai-outgoing-heading">{t`Personen die meegaan`}</Heading>
           <ChoiceList items={persons} empty={t`Er gaan geen personen mee.`} />
           <Heading className="ai-outgoing-heading">{t`Labels die meegaan`}</Heading>
-          <ChoiceList
-            items={labels}
-            empty={
-              preview.preset === "strict" && !local
-                ? t`Bij Streng gaan de namen van labels niet mee.`
-                : t`Er gaan geen labels mee.`
-            }
-          />
+          <ChoiceList items={labels} empty={t`Er gaan geen labels mee.`} />
         </>
       ) : null}
     </div>

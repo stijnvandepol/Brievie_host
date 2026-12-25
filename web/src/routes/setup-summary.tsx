@@ -33,7 +33,8 @@ function Status({ done }: { done: boolean }) {
   return <span className={done ? "muted" : undefined}>{done ? t`Klaar` : t`Nog te doen`}</span>;
 }
 
-function aiModeText(mode: string): string {
+function aiModeText(mode: string, paused: boolean): string {
+  if (paused) return t`Op pauze`;
   if (mode === "external") return t`Aan, met een AI-dienst op internet`;
   if (mode === "local") return t`Aan, op het eigen netwerk`;
   return t`Uit`;
@@ -118,9 +119,9 @@ function Checklist({
             ) : null}
             <li>
               <Link to="/w/$workspaceId/ai" params={params}>
-                {t`AI`}
+                {t`AI en privacy`}
               </Link>{" "}
-              <span className="muted">{aiModeText(checklist.ai_mode)}</span>
+              <span className="muted">{aiModeText(checklist.ai_mode, checklist.ai_paused)}</span>
             </li>
           </ul>
         </section>

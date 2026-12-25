@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Button, Form, Input, Label, Switch, Text, TextField } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
 import {
+  aiStatusQuery,
   integrationsQuery,
   labelsQuery,
   personsQuery,
@@ -12,6 +13,7 @@ import {
   ruleTemplatesQuery,
 } from "../api/queries";
 import type { components } from "../api/schema";
+import { AiPageLink } from "../components/ai-page-link";
 import { DocumentTable, typeLabel } from "../components/document-table";
 import { Icon } from "../components/icons";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
@@ -461,6 +463,24 @@ function templateRows(template: RuleTemplate, choices: Choices) {
   };
 }
 
+/** Under what the autopilot does with a proposal: that a pause stops it, and where it is set. An
+ * answer that failed says nothing: the rule itself does not need the AI. */
+function AiOnRules({ workspaceId }: { workspaceId: string }) {
+  const status = useQuery(aiStatusQuery(workspaceId));
+  return (
+    <>
+      {status.data?.paused ? (
+        <p className="switch-hint">
+          {t`De AI staat op pauze. Zolang dat zo is, blijft een voorstel van een regel een voorstel. Een regel die automatisch werkt, blijft werken.`}
+        </p>
+      ) : null}
+      <p className="switch-hint">
+        <AiPageLink workspaceId={workspaceId} />
+      </p>
+    </>
+  );
+}
+
 function RuleForm({
   workspaceId,
   rule,
@@ -818,8 +838,9 @@ function RuleForm({
           {t`Aan: de regel zet het label of de naam er altijd zelf op. Uit: de regel doet een voorstel dat jij bevestigt.`}
         </p>
         <p id={`${formId}-mode-autopilot`} className="switch-hint">
-          {t`Staat bij AI 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel.`}
+          {t`Staat bij AI en privacy 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel.`}
         </p>
+        <AiOnRules workspaceId={workspaceId} />
         <Switch className="switch" isSelected={stop} onChange={setStop}>
           <span className="switch-track" aria-hidden="true" />
           {t`Stop daarna met de volgende regels`}

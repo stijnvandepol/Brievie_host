@@ -25,6 +25,7 @@ const nothingDone: Checklist = {
   scan_folder_mounted: false,
   scan_folder_on: false,
   ai_mode: "off",
+  ai_paused: false,
   sso_enabled: false,
 };
 
@@ -127,7 +128,7 @@ describe("the setup checklist on the summary page", () => {
       "href",
       `/w/${workspace.id}/instellingen/scanmap`,
     );
-    expect(optional.getByRole("link", { name: "AI" })).toHaveAttribute(
+    expect(optional.getByRole("link", { name: "AI en privacy" })).toHaveAttribute(
       "href",
       `/w/${workspace.id}/ai`,
     );
@@ -147,6 +148,13 @@ describe("the setup checklist on the summary page", () => {
     asServerAdmin({ ai_mode: "local" });
     renderApp(summary);
     expect(await screen.findByText("Aan, op het eigen netwerk")).toBeInTheDocument();
+  });
+
+  it("does not call a paused AI on", async () => {
+    asServerAdmin({ ai_mode: "external", ai_paused: true });
+    renderApp(summary);
+    expect(await screen.findByText("Op pauze")).toBeInTheDocument();
+    expect(screen.queryByText("Aan, met een AI-dienst op internet")).not.toBeInTheDocument();
   });
 
   it("is the old page, without the checklist, for somebody who is no server admin", async () => {

@@ -34,6 +34,22 @@ describe("audit table helpers", () => {
     expect(auditDetail("member_removed", { preset: "full" })).toBe("");
   });
 
+  it.each([
+    ["ai_task_summary", "Samenvatting door AI"],
+    ["ai_task_actions", "Taken en termijnen door AI"],
+    ["ai_task_payment", "Betaalgegevens door AI"],
+    ["ai_task_persons", "Personen herkennen door AI"],
+    ["ai_paused", "AI op pauze"],
+  ])("names the AI switch %s, on or off", (setting, name) => {
+    const detail = (value: string) => auditDetail("workspace_setting_changed", { setting, value });
+    expect(detail("true")).toBe(`${name}: aan`);
+    expect(detail("false")).toBe(`${name}: uit`);
+  });
+
+  it("adds nothing for a setting it has no words for", () => {
+    expect(auditDetail("workspace_setting_changed", { setting: "later", value: "true" })).toBe("");
+  });
+
   it("knows every event code of the server", () => {
     // Vitest runs from web/; the server's closed list is `AuditCode` in apps.audit.codes.
     const source = readFileSync(

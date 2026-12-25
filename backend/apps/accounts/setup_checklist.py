@@ -22,6 +22,7 @@ from apps.documents.visibility import visible_documents
 from apps.intake.models import ScanFolderSettings
 from apps.people.models import Person
 from apps.pipeline.models import AISettings
+from apps.pipeline.settings_service import is_paused
 from apps.workspaces.context import enter_workspace_for_transaction
 from apps.workspaces.models import Invitation, Membership
 
@@ -36,6 +37,7 @@ class SetupChecklist:
     scan_folder_mounted: bool
     scan_folder_on: bool
     ai_mode: str
+    ai_paused: bool
     sso_enabled: bool
 
 
@@ -104,6 +106,11 @@ def ai_mode(membership: Membership) -> str:
     return found.mode if found is not None else AISettings.Mode.OFF.value
 
 
+def ai_paused(membership: Membership) -> bool:
+    """The AI is on but paused: also a choice."""
+    return is_paused(membership.workspace_id)
+
+
 def sso_enabled() -> bool:
     """Sign-in through the organisation does not exist yet (slice 4)."""
     return False
@@ -130,6 +137,7 @@ def setup_checklist(user: User, *, now: datetime | None = None) -> SetupChecklis
             first_letter=False,
             scan_folder_on=False,
             ai_mode=AISettings.Mode.OFF.value,
+            ai_paused=False,
             **server_side,
         )
     enter_workspace_for_transaction(membership.workspace_id, actor=user.id)
@@ -138,5 +146,6 @@ def setup_checklist(user: User, *, now: datetime | None = None) -> SetupChecklis
         first_letter=first_letter_in(membership),
         scan_folder_on=scan_folder_on(membership),
         ai_mode=ai_mode(membership),
+        ai_paused=ai_paused(membership),
         **server_side,
     )

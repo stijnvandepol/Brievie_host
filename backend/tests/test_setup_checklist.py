@@ -35,6 +35,7 @@ EMPTY = {
     "scan_folder_mounted": False,
     "scan_folder_on": False,
     "ai_mode": "off",
+    "ai_paused": False,
     "sso_enabled": False,
 }
 
@@ -208,6 +209,10 @@ def test_the_ai_line_is_the_mode_word() -> None:
             workspace=workspace, defaults={"mode": AISettings.Mode.LOCAL}
         )
     assert answer(user)["ai_mode"] == "local"
+    assert answer(user)["ai_paused"] is False
+    with workspace_context(workspace.id, actor=SYSTEM):
+        AISettings.objects.update(paused=True)
+    assert (answer(user)["ai_mode"], answer(user)["ai_paused"]) == ("local", True)
 
 
 def test_the_answer_holds_only_booleans_one_count_and_the_mode() -> None:

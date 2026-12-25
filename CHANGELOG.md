@@ -7,6 +7,62 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+Eén pagina "AI en privacy": kies wat de AI doet, wat er meegaat en zet de AI op pauze.
+
+**Voor je bijwerkt**
+
+- Je hoeft niets te doen. Na het bijwerken gaat er niets extra naar een AI-dienst en je akkoord
+  blijft gelden. Wil je iets aanzetten waardoor er meer meegaat, zoals de namen van labels bij
+  Streng? Dan leest een beheerder eerst de nieuwe uitleg en geeft akkoord.
+- Heb je Brievie open in een browser tijdens het bijwerken? Ververs daarna de pagina. Anders lukt
+  opslaan op de pagina AI en privacy niet.
+- Bij Gemaskeerd blijft een label nu thuis als er een adres, nummer of contactgegeven in staat dat
+  in die brief een code is, zoals "Klant 88412907". De AI stelt dat label dan niet voor. Dit is
+  minder dan in 0.10.1. Je regels blijven werken.
+- Gebruik je AI op je eigen netwerk en staat "Namen van labels meesturen" uit? Tot nu toe gold dat
+  daar niet. Nu wel: de AI stelt dan geen labels meer voor. Wil je dat wel, zet dan "Labels
+  voorstellen" aan.
+
+### Toegevoegd
+
+- **Kies wat de AI doet.** Een beheerder zet los aan of uit: samenvatting, taken en termijnen,
+  betaalgegevens, labels voorstellen en personen herkennen. Dit geldt ook voor AI op je eigen
+  netwerk. Alleen met labels of personen uit gaat er ook minder mee. API: `getAiChoices` en
+  `updateAiChoices`.
+- **Pauze.** Een beheerder stopt de AI met één knop. Er gaat dan niets naar de AI, en Brievie leest
+  nieuwe brieven zonder AI en verwerkt ze niet automatisch. Je dienst, sleutel, akkoord en keuzes
+  blijven bewaard. Een brief die tijdens de pauze is gelezen, kan de AI later niet meer lezen. Een brief die al onderweg is, houdt de pauze niet tegen. API: `pauseAi`.
+- **Per brief zien wat er verstuurd is.** Wie een brief mag lezen, ziet op de pagina van die brief
+  wanneer hij naar de AI ging, naar welke dienst en hoeveel gegevens een code waren. Bij Streng
+  staat er geen aantal: dat zou iets kunnen verraden over een brief die je niet mag zien. API:
+  `listDocumentAiRequests`.
+- **Labels bij Streng.** Een beheerder kan de namen van labels nu ook bij Streng laten meegaan, na
+  akkoord. Standaard blijven ze thuis. Een label met een woord uit de naam van een persoon in je
+  werkruimte, of met een straat uit de brief, gaat ook dan niet mee.
+
+### Gewijzigd
+
+- **De pagina AI heet nu AI en privacy.** Bovenaan staat in één zin wat er nu naar welke AI gaat.
+  Daaronder staat wat de AI doet, wat er meegaat, welke brieven niet en wat er verstuurd is. Een
+  schakelaar slaat meteen op. "Namen van labels meesturen" heet nu "Labels voorstellen".
+- **Volledig stuurt minder namen mee.** Alleen de personen die Brievie in de brief herkent, en hun
+  naamgenoten, staan nog op de lijst voor de AI. Eerst waren dat alle personen.
+- **Brieven zelf bevestigen heeft drie taken nodig:** taken en termijnen, betaalgegevens en personen
+  herkennen. Zet je er een uit, dan gaat zelf bevestigen ook uit. Het gaat niet vanzelf weer aan.
+- **Een akkoord geldt precies voor wat je las.** Verandert iemand anders intussen de dienst of een
+  keuze, dan vraagt Brievie het opnieuw. API: `updateAiPrivacy`, `updateAiChoices` en
+  `updateAiSettings` weigeren een akkoord dat nodig is zonder `consent_fingerprint`, uit
+  `previewAiPrivacyChange` of `previewAiSettings`.
+- **Nog een controle vlak voor het versturen.** Verandert er iets terwijl Brievie een brief
+  klaarmaakt, zoals een pauze, "Niet naar AI" of een strengere keuze? Dan geldt dat ook voor die
+  brief.
+- **Brieven zelf bevestigen** gebeurt niet meer als de AI niet zegt voor wie de brief is, of niet
+  zegt of hij voor een onbekende persoon is. De brief wacht dan op jou.
+- **Sneller bij Streng.** Met veel afzenders en labels duurde het klaarmaken van een brief soms
+  langer dan een minuut. Nu is dat meestal minder dan een seconde.
+- **`configure_ai`** zegt het als de AI op pauze staat.
+- **Verzendlogboek AI** zegt nu ook welke soorten gegevens leesbaar mee konden gaan.
+
 ## [0.10.1] - 2026-12-23
 
 Zes verbeteringen voor privacy bij AI. Gebruik je een AI-dienst op internet? Werk dan snel bij.

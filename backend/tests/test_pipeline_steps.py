@@ -21,7 +21,7 @@ from apps.pipeline.providers import LLMProvider, ProviderUnavailable
 from apps.pipeline.steps import run_pipeline
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
-from tests.ai_privacy_support import send_whole_text
+from tests.ai_privacy_support import own_network
 from tests.rules_support import add_label, make_rule, text_word
 
 # The preset rules would add their own proposals to these letters.
@@ -49,6 +49,7 @@ def answer(**changes: object) -> str:
             }
         ],
         "factuur": None,
+        "nieuwe_personen": [],
     }
     data.update(changes)
     return json.dumps(data)
@@ -320,7 +321,7 @@ def picking(
     *, persons: dict[str, str] | None = None, labels: list[str] | None = None
 ) -> Callable[[ExtractionRequest], str]:
     """An answer that picks persons (name -> quote) and labels by name from the request.
-    Persons by name only when names go along (`send_whole_text`)."""
+    Persons by name only when every name goes along (`own_network`)."""
 
     def build(request: ExtractionRequest) -> str:
         person_alias = {choice.name: choice.alias for choice in request.persons}
@@ -353,13 +354,14 @@ def test_name_in_letter_becomes_a_preselected_suggestion(ws_a: Workspace) -> Non
 
 
 def test_ai_picks_become_suggestions_never_preselected(ws_a: Workspace) -> None:
-    send_whole_text(ws_a)  # Emma is not named in the letter: masked, she is not offered.
+    own_network(ws_a)  # Emma is not named in the letter: outside, she is not offered.
     emma = make_person(ws_a, "Emma")
     belasting = preset_label(ws_a, "belastingdienst")
     document = make_document(ws_a, text=LETTER)
     provider = FakeProvider(
         picking(persons={"Emma": "T.a.v. J. de Vries"}, labels=["Belastingdienst"])
     )
+    provider.name = "local"
 
     run(ws_a, document, provider)
 
@@ -374,7 +376,7 @@ def test_ai_picks_become_suggestions_never_preselected(ws_a: Workspace) -> None:
 
 
 def test_ai_pick_of_deleted_label_is_skipped(ws_a: Workspace) -> None:
-    send_whole_text(ws_a)  # Emma is not named in the letter: masked, she is not offered.
+    own_network(ws_a)  # Emma is not named in the letter: outside, she is not offered.
     # Review Focus 1
     belasting = preset_label(ws_a, "belastingdienst")
     verzekering = preset_label(ws_a, "verzekering")  # not Zorg: never to AI
@@ -383,6 +385,7 @@ def test_ai_pick_of_deleted_label_is_skipped(ws_a: Workspace) -> None:
     provider = FakeProvider(
         picking(persons={"Emma": "Belastingdienst"}, labels=["Belastingdienst", "Verzekering"])
     )
+    provider.name = "local"
 
     def delete_meanwhile() -> None:
         with workspace_context(ws_a.id, actor=SYSTEM):

@@ -96,10 +96,11 @@ def test_the_baseline_confirms_with_what_the_letter_says() -> None:
     assert (task.deadline_source, task.deadline_quote) == ("in_document", "vóór 1 december 2026")
 
 
-def test_a_missing_summary_becomes_empty_text() -> None:
-    data = build(set_("samenvatting_b1", ""))
+@pytest.mark.parametrize("summary", ["", " "])
+def test_a_missing_summary_is_not_by_the_ai(summary: str) -> None:
+    data = build(set_("samenvatting_b1", summary))
     assert data is not None
-    assert (data.summary, data.summary_by_ai) == ("", True)
+    assert (data.summary.strip(), data.summary_by_ai) == ("", False)
 
 
 def test_a_missing_sender_stays_a_proposal() -> None:

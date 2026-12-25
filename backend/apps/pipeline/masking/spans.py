@@ -10,6 +10,7 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import IntEnum
+from uuid import UUID
 
 from apps.pipeline.masking.tags import TagKind
 from apps.pipeline.masking.values import Category
@@ -51,7 +52,9 @@ class Span:
 
     `key` names the entity, so every occurrence (and every alias) of it gets one tag:
     `person:<id>`, `iban:NL91ABNA0417164300`. `primary` is the form a restore uses by
-    default (a known person's display name); empty means the text itself.
+    default (a known person's display name); empty means the text itself. `persons` are the
+    known persons the name found may mean, also when it has a key of its own because
+    several persons share it.
     """
 
     start: int
@@ -62,6 +65,7 @@ class Span:
     primary: str = ""
     # A date of birth is itself a date: it may cover a protected span.
     covers_protected: bool = False
+    persons: frozenset[UUID] = frozenset()
 
     @property
     def category(self) -> Category | None:

@@ -62,6 +62,7 @@ export function outsideReaders(document: Pick<Document, "proposals">): string[] 
  * else the box is locked and says why. The server decides either way. Below it, while AI is
  * on, "Wat ziet de AI?" shows what would go to the AI for this letter now. A letter that a
  * service on the internet already read says so: the switch works from the next reading on.
+ * So does a letter that was read without AI because the AI was paused.
  */
 export function NeverToAiSwitch({
   workspaceId,
@@ -116,6 +117,10 @@ export function NeverToAiSwitch({
         <MessageBar intent="info">
           {t`Deze brief is al gelezen door een AI-dienst op internet (${readers}). Niet naar AI haalt die tekst daar niet weg.`}
         </MessageBar>
+      ) : null}
+      {/* A failed letter was not read at all, so not "without AI" either. */}
+      {document.ai_kept_reason === "paused" && document.status !== "failed" ? (
+        <MessageBar intent="info">{t`Gelezen zonder AI: de AI stond op pauze.`}</MessageBar>
       ) : null}
       <AiLetterPreview
         workspaceId={workspaceId}

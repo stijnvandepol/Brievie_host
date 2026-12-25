@@ -3,6 +3,7 @@ import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { CodeAgain, needsCodeAgain } from "./code-again";
+import { NoDeadAnnouncements } from "./dead-announcements";
 import { Icon, type IconName } from "./icons";
 import { ErrorAlert } from "./page";
 
@@ -48,6 +49,7 @@ export function ConfirmDialog({
     <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable className="overlay">
       <Modal className="modal">
         <Dialog role="alertdialog" className="dialog">
+          <NoDeadAnnouncements />
           <Heading slot="title" className="dialog-title">
             {title}
           </Heading>

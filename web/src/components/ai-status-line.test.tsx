@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   API,
   aiHandlers,
+  asRole,
   HttpResponse,
   http,
   loggedInHandlers,
@@ -77,12 +78,39 @@ describe("AI status line", () => {
     expect(screen.queryByText(/AI aan op je eigen netwerk/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["external", { host: "api.mistral.ai", since: "2026-11-17T14:39:59.238Z" }],
+    ["external", { host: "api.mistral.ai" }],
+    ["local", {}],
+    ["local", { cloud_model: true }],
+  ])("says only that the AI is paused (%s, %o)", async (mode, rest) => {
+    server.use(...aiHandlers(mode, { ...rest, paused: true }), ...post());
+    renderApp(`/w/${workspace.id}/post`);
+    expect(
+      await screen.findByText(
+        "AI staat op pauze. Er gaat niets naar de AI; Brievie leest nieuwe brieven zonder AI.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^AI aan/)).not.toBeInTheDocument();
+  });
+
   it("says that the AI is off, also for a server that only knows the mode", async () => {
     server.use(...aiHandlers("off"), ...post());
     renderApp(`/w/${workspace.id}/post`);
     expect(
       await screen.findByText("AI uit: de tekst van brieven gaat naar geen enkele AI-dienst."),
     ).toBeInTheDocument();
+  });
+});
+
+describe("the way to AI en privacy", () => {
+  it.each(["admin", "member"] as const)("is there for the role %s", async (role) => {
+    server.use(asRole(role), ...aiHandlers("off"), ...post());
+    renderApp(`/w/${workspace.id}/post`);
+    expect(await screen.findByRole("link", { name: "Naar AI en privacy" })).toHaveAttribute(
+      "href",
+      `/w/${workspace.id}/ai`,
+    );
   });
 });
 
@@ -100,6 +128,7 @@ describe("AiStatusSentence", () => {
           auto_organise: false,
           autopilot_allowed: true,
           cloud_model: false,
+          paused: false,
         }}
       />,
     );
@@ -121,6 +150,7 @@ describe("AiStatusSentence", () => {
           auto_organise: false,
           autopilot_allowed: true,
           cloud_model: false,
+          paused: false,
         }}
       />,
     );
@@ -137,9 +167,12 @@ describe("AiStatusSentence", () => {
           auto_organise: false,
           autopilot_allowed: true,
           cloud_model: false,
+          paused: false,
         }}
       />,
     );
     expect(screen.getByText(/AI uit/)).toBeInTheDocument();
+    // Also read by somebody who is no member yet.
+    expect(screen.queryByRole("link")).not.toBeInTheDocument();
   });
 });

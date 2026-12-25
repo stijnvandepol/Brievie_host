@@ -117,6 +117,8 @@ DOCUMENT_OPERATION_CASES: Final[dict[str, Case]] = {
     "listDocumentDeliveries": lambda c, ids, d: c.get(_url(ids, d, "/deliveries")),
     # "Wat ziet de AI?" (AI privacy, PR B2): never tells of a letter the member cannot read.
     "previewAiRequest": lambda c, ids, d: c.get(_url(ids, d, "/ai-preview")),
+    # When it went to the AI: `test_leak_ai_requests.py`.
+    "listDocumentAiRequests": lambda c, ids, d: c.get(_url(ids, d, "/ai-requests")),
 }
 
 

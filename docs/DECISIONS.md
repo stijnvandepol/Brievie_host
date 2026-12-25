@@ -7330,3 +7330,126 @@ address already in use", each time others (32 of 443 jobs on 21-23 December).
   host, IPv6 (`::`) included. That is Docker's default, and no check used another address.
 - **Not done:** stopping GitHub's proxy (it is part of their platform), another port than 443
   (the jobs prove the port that a moved install keeps), a retry.
+
+## 2026-12-25: AI and privacy, part A: tasks, the pause and one page
+
+Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
+`docs/superpowers/plans/2026-12-24-ai-en-privacy-deel-a.md`. No new dependency.
+
+### The nine decisions of the plan
+
+1. **Label names under `strict` need notice version 4** (`STRICT_LABELS_FROM_NOTICE`). Notice 3 said
+   that `strict` never sends them, so this is the one place where this part can send more. Until an administrator agrees they stay back there.
+2. **The own network keeps the whole person list** (at most 50, as before): the text stays inside
+   the network there. At a service on the internet `full` now lists only the persons Brievie
+   recognises in the letter, as `masked` and `strict` did already. A task that is off holds on
+   the own network too.
+3. **A stored "labels off" now holds on the own network.** It was ignored there. One switch that
+   means the same everywhere is clearer. It sends less, and the release notes say so.
+4. **The migration switches label names off for `strict`, except on the own network** (pipeline
+   0012), also with AI off. They never went along there, so a stored "on" becomes what was
+   applied; else the page would show "Streng, aangepast", which nobody chose.
+5. **Switching AI off ends a pause**, another service or model keeps it: AI switched on again later
+   must be on. Resuming asks a short yes on the screen and no agreement: a choice that is made during a
+   pause asks for itself, as always.
+6. **A letter read during a pause says so** (`Document.ai_kept_reason` `paused`). It is not sent
+   later by itself: the page says that plainly.
+7. **The list per letter shows only requests that left** (`sent`, `failed`). Why a letter was kept
+   can name a label the reader may not see.
+8. **The own network never asks for agreement**: the notice is about a service on the internet.
+   Moving to such a service asks for everything that is on then.
+9. **Choices save at once, per switch, and the API takes only the changed switches**, so an older
+   page cannot switch another one back on. `updateAiAutopilot` works the same way now: a switch
+   that is not sent stays as it is stored.
+
+### Rulings that bind later work
+
+- **An agreement is to a fingerprint** (`settings_service.fingerprint`: the address, the notice
+  version, the preset, categories, label names and tasks). It comes with the notice of a preview and
+  goes back with the yes. A yes that is needed and comes without one, or with one that no longer
+  fits, is refused (409 `ai_consent_required`) and stores nothing: else a page that stood open could
+  agree to something nobody read. The command showed the notice itself and checks it too. This
+  closes the "Known limit" of 23 December (`configure` checked the address only).
+- **One agreement covers the whole stored choice**, also a part that waited for a newer notice: one
+  version number cannot hold two agreements. So the notice and the page name everything that is
+  added, not only the switch that was pressed.
+- **A missing field that was asked makes the answer unusable** (the summary, the actions, the
+  invoice): "no actions" must be said, or the autopilot could confirm a letter whose deadline nobody
+  saw. The lists of persons and labels may be missing, as before; but an answer without
+  `nieuwe_personen`, when persons were asked, is never confirmed by itself, nor is one without
+  `op_naam_van` when the request held a list of persons (without a list the field is not asked). An
+  empty list is an answer: "nobody". What was not asked is removed before the check, so it cannot
+  spoil the answer.
+- **The last look comes after masking, right before each request** (`steps._last_check`), and compares
+  the whole snapshot the request was made from (`_Reading.still_holds`): the stored service with its
+  sealed key, everything of `SendState`, the text, language, persons and labels, and under `strict`
+  new senders. A list of "what may change" would miss the next setting. A difference makes the request
+  anew once; a second one postpones the job (`PostponedError`), so the letter does not fail and nothing
+  loops. A text that already left never goes to another service. Left over: from the end of that
+  check to the bytes on the wire (building the message and the connection). Closing that would need
+  the letter's lock during the call.
+- **The pause is named only where it is the reason** (`_kept_reason`): a letter that is private or
+  marked would not have gone either and has no reason, as without a pause.
+- **Confirming needs the tasks `actions`, `payment` and `persons`.** Without them nobody notices a
+  deadline, a payment or an unknown name. `configure_tasks` switches `auto_confirm` off, and a task
+  that comes back does not switch it on again. The pipeline judges the tasks of the request itself,
+  since a switch can change while a letter is read.
+- **Under `full` everybody who shares a recognised name is listed.** With one of them left out the AI
+  could take a known person for a new one. The cost is a few namesakes more.
+- **Under `strict` a label that holds what is a code in the letter stays back**, also when label
+  names are on: else the list would tell what the text hides. A label too many may stay back: every
+  word of a known person's name counts, also when the letter does not name them, so with a person
+  "Mei Groot" the label "Mei" stays home. The street of an address in the letter counts too.
+- **A label with only a part of a sender's name goes along under `strict`**, because only recognised
+  names count: a sender "Zorg en Welzijn" would otherwise keep the label "Zorg" home.
+- **`brievie-manage` passes one variable of the caller on**, `BRIEVIE_AI_API_KEY`, and only to
+  `configure_ai` (`manage_exec.FROM_CALLER`): the command advises it, and an argument would show the
+  key in the process list and the shell's history.
+- **The instruction asks for a list only when it goes along**, as the schema does: no labels, or no
+  known person in the letter, then no line about them (`providers.instructions`).
+- **Under `masked` a label with a value that is a code in this letter stays back** (an address,
+  number or contact detail, not a name). It sends less than 0.10.1, so nobody is asked. Where nothing
+  is masked (`full`, the own network) no label is held back.
+- **The forms of the known names are made once per pass** (`KnownEntities.once`), and the pass that
+  only counts leaves out the labels: 2000 + 500 senders with 100 labels took 86 seconds, now under one.
+- **Leaving the own network with `strict` stored switches label names off**, also by switching AI
+  off: nobody chose there that they may go to the internet.
+- **During a pause the autopilot does nothing**, also with an answer that was already under way: it
+  stays as proposals. Whoever pauses wants the AI's effect to stop. A request that fails meanwhile
+  does not fail the letter; it is read without AI.
+- **A label a rule applies during a pause sets no retention date**, also when a person runs that
+  rule by hand: `retention.automatic_allowed` reads `autopilot_in_force`, so a pause counts as the
+  autopilot off. A person's confirm or change of the labels still sets it.
+- **Every reader of a letter sees the model per letter** (`listDocumentAiRequests`): the letter's
+  proposals already name it (`ProposalOut.model`). `getAiStatus` keeps the model in use for
+  administrators; it belongs to their form.
+- **No counts per letter under `strict`.** A known sender is a code there, also one known only from a
+  letter this reader may not see, so a count tells whether the sender is known. Leaving out the names
+  alone is not enough: a sender inside an address, a number or near "BSN" moves the other counts.
+  The administrators' log keeps the counts.
+- **The notice keeps "de hele tekst van de brief" for `full`**, though at most the first 30,000
+  characters go: it states at most more than is sent, never less. The page itself says "Brievie
+  maakt niets tot een code, behalve een BSN dat Brievie herkent".
+- **"Wat ziet de AI?" does not promise the exact request under `strict`:** the pipeline may know
+  senders that the reader may not, and turns them into a code too.
+- **The made-up letter and the summaries on the page show what is in force** while a service is in
+  use, not what waits for a newer notice: the page never says that more goes than does. While
+  nothing goes out they show what is chosen, and say so.
+- **An unknown stored mode sends nothing** (`send_state`, `provider_for`): fail closed.
+
+Supersedes: "the send log is for administrators" (23 December) and "the send log shows counts to
+admins only" (21 December) for one letter's own requests; the whole log is still theirs. Also the
+page name "AI" (17 November).
+
+### Known limits
+
+- A letter read during a pause cannot be read by the AI afterwards at all: `retry_processing` takes
+  only a failed one (409 `document_not_failed`). Part C of the design is about
+  that.
+- A letter that becomes private after an AI service on the internet read it has already gone.
+- A press on a switch that waits for another save is lost when the page is left.
+- A page that stood open during the update cannot give an agreement (409): refresh it.
+- A restore brings back the AI settings of the back-up, also a pause or agreement ended since
+  (SELFHOST, section 8).
+- `shared` is empty in rows from before this version. For those the API derives from the stored
+  counts only which of addresses, contact details and numbers were readable.

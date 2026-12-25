@@ -246,12 +246,35 @@ function privacyCategoryLabel(category: string): string {
   }
 }
 
+/** A switch of the AI in `workspace_setting_changed`; "" for any other setting. */
+function aiSettingLabel(setting: string | undefined): string {
+  switch (setting) {
+    case "ai_task_summary":
+      return t`Samenvatting door AI`;
+    case "ai_task_actions":
+      return t`Taken en termijnen door AI`;
+    case "ai_task_payment":
+      return t`Betaalgegevens door AI`;
+    case "ai_task_persons":
+      return t`Personen herkennen door AI`;
+    case "ai_paused":
+      return t`AI op pauze`;
+    default:
+      return "";
+  }
+}
+
 /**
  * What a row changed to, from its values, where the code has words for them; "" otherwise.
- * Only `ai_privacy_changed` for now: the preset chosen (and the notice agreed to), or one
- * category switched on or off.
+ * `ai_privacy_changed`: the preset chosen (and the notice agreed to), or one category
+ * switched on or off. `workspace_setting_changed`: a task of the AI or its pause, on or off.
  */
 export function auditDetail(code: string, values: Record<string, string>): string {
+  if (code === "workspace_setting_changed") {
+    const name = aiSettingLabel(values.setting);
+    if (!name) return "";
+    return values.value === "true" ? t`${name}: aan` : t`${name}: uit`;
+  }
   if (code !== "ai_privacy_changed") return "";
   const preset = values.preset;
   if (preset) {

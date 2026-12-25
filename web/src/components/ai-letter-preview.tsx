@@ -41,7 +41,17 @@ function LetterRequest({
   });
   if (preview.error) return <ErrorAlert error={preview.error} />;
   if (!preview.data) return <Loading />;
-  return <OutgoingView preview={preview.data} level={3} isPrivate={isPrivate} />;
+  return (
+    <>
+      {/* During a pause nothing would go: the answer itself says so. */}
+      {preview.data.kept === "paused" ? null : (
+        <p className="muted">
+          {t`Zo zou Brievie deze brief nu naar de AI sturen, met de privacy-instelling van deze werkruimte. Brievie bewaart dit niet.`}
+        </p>
+      )}
+      <OutgoingView preview={preview.data} level={3} isPrivate={isPrivate} />
+    </>
+  );
 }
 
 /**
@@ -74,9 +84,6 @@ export function AiLetterPreview({
             <Heading slot="title" level={2} className="dialog-title">
               {t`Wat ziet de AI?`}
             </Heading>
-            <p className="muted">
-              {t`Zo zou Brievie deze brief nu naar de AI sturen, met de privacy-instelling van deze werkruimte. Brievie bewaart dit niet.`}
-            </p>
             {open ? (
               <LetterRequest
                 workspaceId={workspaceId}

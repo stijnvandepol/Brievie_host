@@ -65,7 +65,7 @@ folder on or off, not the folder's name. The original is sealed before it is wri
 | AI setting of the workspace | What is sent, and where |
 |---|---|
 | `off` (default) | Nothing |
-| `local` | The BSN-masked text, with the names of the workspace's labels and the names and name variants of its persons, to an address inside your own network only (for example Ollama). A model with the tag `cloud` or `...-cloud` is refused: Ollama runs those on its own servers. Brievie sees only the name, so a copy of such a model under another name is not recognised; `OLLAMA_NO_CLOUD=1` on Ollama itself switches them off. The privacy preset does not apply. Never ids, rules or the page images |
+| `local` | The text without codes, only a BSN that Brievie recognises masked, with the names of the workspace's labels and the names and name variants of its persons, to an address inside your own network only (for example Ollama). With "Labels voorstellen" or "Personen herkennen" off (below) that list stays home here too. A model with the tag `cloud` or `...-cloud` is refused: Ollama runs those on its own servers. Brievie sees only the name, so a copy of such a model under another name is not recognised; `OLLAMA_NO_CLOUD=1` on Ollama itself switches them off. The privacy preset does not apply. Never ids, rules or the page images |
 | `external` | The letter as the workspace's privacy preset says (below; `masked` by default), to the AI service you configured (default: Mistral, Paris). Never ids, rules or the page images |
 
 The lists go along so the AI can choose labels and addressees from the workspace's own
@@ -73,31 +73,66 @@ lists; it answers with short numbers that the server translates back, and only t
 workspace's own labels and persons can be chosen. At most 50 persons and 100 labels
 are offered per letter. Rules are never sent. With `off`,
 names are still recognised in the letter and rules still run, on the server itself.
+Of the letter's text at most the first 30,000 characters go, whole pages while they fit;
+the AI does not read what comes after that.
+
+### What the AI does, and the pause
+
+An administrator switches each of these on or off (page "AI en privacy", `updateAiChoices`),
+for a service on the internet and for one on your own network. The sender, the type and the
+date of a letter belong to reading it and have no switch.
+
+| Switch | Off means | Does less go along? |
+|---|---|---|
+| Samenvatting | The AI is not asked for a summary | No, the same text goes |
+| Taken en termijnen | The AI is not asked for tasks | No, the same text goes |
+| Betaalgegevens | No payment block. A summary or a task can still name an amount | No, the same text goes |
+| Labels voorstellen | The AI suggests no labels; your rules still do | Yes: no label names |
+| Personen herkennen | The AI chooses no person and names no new one; Brievie still recognises known names itself | Yes: no list of persons. The text stays the same, so a name in it goes as the preset says |
+
+Brievie leaves out of the answer what was not asked. Without tasks, payment details or persons
+the autopilot confirms no letter (see "Automated processing").
+
+**The pause** (`pauseAi`, administrators) stops the AI and keeps the service, the key, the
+agreement and every choice. While it lasts nothing goes to the AI, on your own network neither,
+and new letters are read as with `off`. A request that is already under way cannot be stopped;
+a usable answer is kept as proposals for a person to check. The autopilot does nothing during a
+pause. A letter that was read without AI because of the pause says so on its page, and **the AI
+cannot read it later any more**: not by itself, and there is no button for it (`retryProcessing`
+is for a letter whose reading failed). A letter that would not have gone without the pause either
+(private, "niet naar AI") does not name the pause. Going on asks for no new agreement. Switching AI off
+ends the pause; another service or model keeps it.
 
 ### Privacy presets (external services only)
 
 An administrator chooses per workspace how much of a letter an external service gets
-(page "AI", `updateAiPrivacy`, or `configure_ai --privacy`). Every change is a row in the
-workspace's log (`ai_privacy_changed`). The BSN is always masked.
+(page "AI en privacy", `updateAiPrivacy`, or `configure_ai --privacy`). Every change is a row in the
+workspace's log (`ai_privacy_changed`). A BSN that Brievie recognises is always masked. The table
+shows the lists with "Labels voorstellen" and "Personen herkennen" on.
 
 | Preset | What goes to the external service |
 |---|---|
-| `masked` ("Gemaskeerd", the default, also for every workspace that existed before) | The letter's text with every name of the workspace's persons, address, postcode, phone number, e-mail address and number (IBAN, customer, policy or invoice number, licence plate) and birth date that Brievie recognises replaced by a code such as `[PERSOON_1]` or `[IBAN_1]`. Dates, amounts and the sender stay. Only the persons the letter names go in the person list, as their code; the label names go along |
-| `strict` ("Streng") | As `masked`; also a sender of a letter confirmed before becomes `[AFZENDER]`, the addressee `[ONTVANGER]`, and a name after a title ("dhr.", "mevrouw", "t.a.v.") a code. No label names |
-| `full` ("Volledig") | The whole text with only the BSN masked, and the names and name variants of all labels and persons: what every external service got before presets existed. Needs a separate agreement to the current notice; `full` agreed to under an older notice runs as `masked` until agreed again |
+| `masked` ("Gemaskeerd", the default, also for every workspace that existed before) | The letter's text with every name of the workspace's persons, address, postcode, phone number, e-mail address and number (IBAN, customer, policy or invoice number, licence plate) and birth date that Brievie recognises replaced by a code such as `[PERSOON_1]` or `[IBAN_1]`. Dates, amounts and the sender stay. Only the persons the letter names go in the person list, as their code (a name that several persons share puts none of them in it); the label names go along, except of a label whose name holds something that must be a code, or an address, number or contact detail that is a code in this very letter ("Klant 88412907") |
+| `strict` ("Streng") | As `masked`; also a sender of a letter confirmed before becomes `[AFZENDER]`, the addressee `[ONTVANGER]`, and a name after a title ("dhr.", "mevrouw", "t.a.v.") a code. No label names, unless an administrator switches them on; then still not of a label in which Brievie recognises such a name or sender, one word of the name of any person of the workspace (also when the letter does not name them: "zorg piet"), or the street of an address in the letter |
+| `full` ("Volledig") | The text with only a BSN that Brievie recognises masked, the label names, and the names and name variants of the persons Brievie recognises in the letter (everybody who shares such a name included), no longer of all persons. Needs a separate agreement to the current notice; `full` agreed to under notice version 1 runs as `masked` until agreed again |
 
 `masked` and `strict` always mask names; addresses, contact details (phone, e-mail) and
-numbers an administrator can switch off one by one. The label names go along under `masked`
-and `full` unless an administrator switches them off (then the AI suggests no labels). Who wants names to go along chooses
+numbers an administrator can switch off one by one. Choosing another preset sets the label names
+to the standard of that preset: off under `strict`, on under `masked` and `full`. An
+administrator can change that afterwards. Who wants names to go along chooses
 `full`, with its own agreement. Every person of the workspace is masked, also an archived one,
 and a label marked "nooit naar AI" is never in the label list, under any preset.
 
 **Sending more asks again.** Any choice that lets more go than what is in force needs an
 administrator's agreement to the notice: `full`, `masked` after `strict`, a category switched
-off, label names switched on. It is a row of the consent history (`notice_agreed`) with the
+off, label names or the list of persons switched on. One agreement covers the whole stored
+choice, also a part that was chosen before and waited for a newer notice; the notice names all
+of it. It is a row of the consent history (`notice_agreed`) with the
 preset and what it lets through. Sending less never asks. The notice says since version 3
 that a category can stay readable; one switched off under an older notice (before 0.10.1) is
-masked all the same until an administrator agrees again.
+masked all the same until an administrator agrees again. Since version 4 it says that label names
+can go along under `strict` too; under an older notice they stay back there. On your own network
+nothing is asked: moving to a service on the internet asks for everything that is on then.
 
 **Health, money and debts go along under every preset**, `strict` too: only names, addresses,
 contact details and numbers become codes, not what a letter is about. A letter that should not
@@ -116,9 +151,19 @@ finds a known name, an IBAN, a postcode, an e-mail address, a phone number, a lo
 a BSN of a category that should be masked, nothing is sent: the letter is read as with `off`
 and the send log says `blocked_by_guard`, with counts only.
 
+**Checked again right before sending.** Masking takes a moment. Directly before each request
+Brievie reads everything again it was made from: whether the letter may go (private, "niet naar
+AI", its labels, the rules), the pause, the service and its key, the preset, the tasks, the
+persons, the label names and, under `strict`, the senders. When something changed, the request is
+made anew from what holds then; when it changes a second time, the letter waits and is tried again
+later. What is left is the moment of sending itself: a change made while the request is being sent
+does not stop it.
+
 **What the AI would see.** Every member who may read a letter can ask what the AI service
 would get for it now (`previewAiRequest`, web session only): the exact text and lists, the
-counts and the check's verdict, or why nothing would go. An administrator can try each preset
+counts and the check's verdict, or why nothing would go (the pause too). Under `strict` the
+server can turn more senders into a code when it really sends: it knows senders from letters
+this member may not see. An administrator can try each preset
 on a made-up sample letter before saving it (`previewAiPrivacySample`); it uses no data of the
 workspace except the names of its persons and labels. Both are computed on request, never
 stored or logged, and answered with `Cache-Control: no-store`.
@@ -142,16 +187,27 @@ Some letters are never sent, whatever the setting; they are read as with `off`:
 label. Off lets text go out again: a letter's only by whoever switched it on or an admin, a
 label's only by an admin, both only in the web interface. The letter's history says which
 way it went; a label's change is in the workspace's log. It holds from the next reading on: text
-that was sent before is not taken back. The letter's page names the service on the internet
-whose proposals it holds; a request without a usable answer shows in the send log only.
+that was sent before is not taken back. The same holds for a letter that becomes private after an
+AI service on the internet read it: its text has already gone. The letter's page names the
+service on the internet whose proposals it holds.
 
-Each request to the AI service leaves one row in the send log (`listAiRequestLog`, admins,
-web session only), and so does each letter kept from it. When an answer is of no use Brievie
+**What was sent, per letter.** Everyone who may read a letter can open "Wat is er van deze brief
+naar de AI gestuurd?" on its page (`listDocumentAiRequests`, web session only): the newest 20
+requests of the last 180 days that left, also one without a usable answer. For each: when, the
+service's host, the preset, how many values were a code, and which kinds could go along readable
+(the API answers the model too). Never text or names. That a letter was kept from the AI, and why, is not in this
+list: the reason could tell of a label the reader may not see. Under `strict` it gives **no
+counts**. There a known sender is a code too, so a count could tell that the sender is known from
+a letter this reader may not see.
+
+Each request to the AI service leaves one row in the send log, and so does each letter kept from
+it; a letter that a pause kept home leaves none. The whole log is for administrators
+(`listAiRequestLog`, web session only). When an answer is of no use Brievie
 asks once more: that is a second row. A row holds: when, the letter's id, the service's host (`local` for your own
 network), the model, the privacy preset, whether it was sent, failed, kept back and why, or
 stopped by the last check, per category how many values were masked (or what the last check
-found), and the version of the notice the consent was given under. Never text, names or the
-key. When a first try left and a second may not go any more, there is one row, `failed`: text did
+found), which kinds could go along readable, and the version of the notice the consent was given
+under. Never text, names or the key. When a first try left and a second may not go any more, there is one row, `failed`: text did
 leave. A private letter kept back is always logged as private, never with its flag or label:
 an admin who may not see it learns no more than the audit log already shows. Rows are
 removed after 180 days.
@@ -167,11 +223,11 @@ the place it was taken) is not kept in the pages; the original keeps it, as you 
 
 ## Consent for AI
 
-AI is off until an administrator of the workspace switches it on: on the page "AI" of
+AI is off until an administrator of the workspace switches it on: on the page "AI en privacy" of
 the web interface, or with `manage.py configure_ai`. Both go through the same rules.
 
 - **Asked first.** Before a workspace is switched to `external`, the command says in
-  Dutch (notice version 3): that a known service is a processor under its terms for its API,
+  Dutch (notice version 4): that a known service is a processor under its terms for its API,
   and that whether this holds for the administrator's plan (a free key, for example) is in
   those terms (for another address: that Brievie does not know); what each privacy preset sends
   and which one is chosen ("gemaskeerd", never "anoniem"); what never goes; the service,
@@ -183,14 +239,16 @@ the web interface, or with `manage.py configure_ai`. Both go through the same ru
   the administrator decides for everyone whose post is in the workspace; that switching off
   does not take back what was sent; and that another address asks again. A consent under version 1 stays valid for
   `masked` and `strict` with everything masked; `full` needs version 2 or later, a category
-  left readable version 3. Agreeing to it is a row of its own in the
+  left readable version 3, label names under `strict` version 4. Agreeing to it is a row of its own in the
   consent history (`notice_agreed`, with the notice version and the preset). It goes on
   only after the word `akkoord` is typed, or with `--accept-external-ai` in a script,
   which states the same. Without either, nothing changes. The web interface shows the
   same text, written by the server, in a dialog with a tick box "Ik heb dit gelezen en
-  ga akkoord"; the browser then sends back the address the text was about, and the
-  server refuses when that is not exactly the address it is asked to switch on. An
-  agreement for one service can therefore not switch on another.
+  ga akkoord, ook voor iedereen van wie post in deze werkruimte staat"; the browser then
+  sends back the address the text was about and a fingerprint of what it described (the
+  address, the notice version, the preset, what is masked, the label names and the tasks).
+  The server refuses a yes without that fingerprint, or when it does not fit what would be
+  stored now. An agreement for one service or choice can therefore not switch on another.
 - **Recorded.** Every decision is a row the application only adds, never changes: who
   (the administrator's account from the web interface or the app, `command line` from
   the command), when, the
@@ -207,7 +265,7 @@ the web interface, or with `manage.py configure_ai`. Both go through the same ru
   one. A workspace that was set to `external` before consent was recorded reads no
   letters with AI until `configure_ai` is run once more; letters scanned in between
   fail and are started again by hand.
-- **Visible.** Every member sees on the Inbox, Post and AI pages whether AI is on, which
+- **Visible.** Every member sees on the Inbox, Post and "AI en privacy" pages whether AI is on or paused, which
   service and country the text goes to and since when. Somebody who is invited sees
   the same line on the invitation page before accepting, and so does anyone who holds the
   invitation link, with a yes or no whether a key is stored (never the key). Only an administrator can change
@@ -249,7 +307,12 @@ confirm them by itself. That is automated processing without a person in between
   made that are still open are removed. A change somebody undid is not made again.
 - **Nothing extra leaves the server.** It uses the answer the AI already gave; no more
   text goes to the service than without it. Switching AI off, changing the mode
-  (external or local), or agreeing to another address switches both off. A server owner can forbid it for the whole server
+  (external or local), or agreeing to another address switches both off. Confirming needs
+  the AI's tasks, payment details and persons: switching one of them off switches confirming
+  off, and it stays off when they come back. An answer that does not say who the letter is
+  for, or whether that is somebody Brievie does not know, is never confirmed either; it stays as
+  proposals. During a pause the autopilot does nothing. A
+  server owner can forbid it for the whole server
   (`BRIEVIE_AI_AUTOPILOT_ALLOWED=false`, see SELFHOST).
 - **What the guard rails check.** A letter is confirmed only when the sender, the date
   and every deadline the AI gives are literally in the letter (with enough certainty), and
@@ -316,7 +379,7 @@ an export or a session is an id only. Never a letter's content, a token or a pas
   stored), password
   changes and resets, sessions ended, phones paired, revoked and expired, server admins
   appointed, invitations made, withdrawn and accepted, roles, removals and leaving,
-  workspace settings (AI settings too), rules made and changed, labels and persons
+  workspace settings (AI settings, what the AI does and the pause too), rules made and changed, labels and persons
   deleted, exports made and
   downloaded.
 - **Who reads it.** Admins read their workspace's log; server admins read the server's.

@@ -575,6 +575,7 @@ def policy_facts(
         emergency_access=row.emergency_access,
         ai_supplier_name=supplier,
         ai_local=ai.mode == "local",
+        ai_paused=ai.paused,
         has_backup=BackupRun.objects.filter(status=BackupRun.Status.SUCCEEDED).exists(),
         server_admin_names=tuple(
             User.objects.filter(is_server_admin=True, is_active=True)

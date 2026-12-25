@@ -1,8 +1,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { aiStatusQuery } from "../api/queries";
 import {
   API,
+  aiHandlers,
   annaPerson,
   apkRule,
   documentSummary,
@@ -30,7 +32,28 @@ function action(n: number) {
   return screen.getByRole("group", { name: `Actie ${n}` });
 }
 
+const PAUSED =
+  "De AI staat op pauze. Zolang dat zo is, blijft een voorstel van een regel een voorstel. Een regel die automatisch werkt, blijft werken.";
+
 describe("rule editor", () => {
+  it.each([true, false])("says that the AI is paused only when it is (%s)", async (paused) => {
+    server.use(
+      ...aiHandlers("external", { since: "2026-11-17T14:39:59.238Z", paused }),
+      ...loggedInHandlers(),
+      ...ruleHandlers([]),
+    );
+    const { queryClient } = renderApp(newPath);
+    expect(await screen.findByRole("link", { name: "Naar AI en privacy" })).toHaveAttribute(
+      "href",
+      `/w/${workspace.id}/ai`,
+    );
+    await waitFor(() =>
+      expect(queryClient.getQueryData(aiStatusQuery(workspace.id).queryKey)).toBeDefined(),
+    );
+    if (paused) expect(await screen.findByText(PAUSED)).toBeVisible();
+    else expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
+  });
+
   it("builds a rule from the controls and posts it", async () => {
     const posts: unknown[] = [];
     server.use(
@@ -204,7 +227,7 @@ describe("rule editor", () => {
     renderApp(newPath);
     const mode = await screen.findByRole("switch", { name: "Automatisch toepassen" });
     expect(mode).toHaveAccessibleDescription(
-      "Aan: de regel zet het label of de naam er altijd zelf op. Uit: de regel doet een voorstel dat jij bevestigt. Staat bij AI 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel.",
+      "Aan: de regel zet het label of de naam er altijd zelf op. Uit: de regel doet een voorstel dat jij bevestigt. Staat bij AI en privacy 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel.",
     );
   });
 

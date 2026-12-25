@@ -160,7 +160,7 @@ def test_lookup_shows_the_ai_line_when_ai_is_on(ws_a: Workspace) -> None:
     assert lookup(Client(), token)[1]["ai"] == {
         "mode": "off", "supplier": None, "host": None, "since": None, "has_api_key": False,
         "model": None, "auto_organise": False, "auto_confirm": False, "autopilot_allowed": True,
-        "cloud_model": False,
+        "cloud_model": False, "paused": False,
     }  # fmt: skip
     with workspace_context(ws_a.id, actor=SYSTEM):
         configure(

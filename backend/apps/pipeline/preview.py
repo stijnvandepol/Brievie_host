@@ -24,11 +24,10 @@ from apps.people.matching import PersonNames
 from apps.pipeline import settings_service
 from apps.pipeline.choices import ExtractionRequest, aliased
 from apps.pipeline.exclusions import exclusion
-from apps.pipeline.masking import MaskPolicy
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, prepare
 from apps.pipeline.persons import active_persons, every_person
-from apps.pipeline.settings_service import PrivacyError, mask_policy
+from apps.pipeline.settings_service import PAUSED, PrivacyError, mask_policy
 from apps.pipeline.steps import ai_labels, known_senders, load_text
 from apps.workspaces.models import Membership, Workspace
 
@@ -42,7 +41,7 @@ CLOUD_MODEL = "cloud_model"
 @dataclass(frozen=True)
 class RequestPreview:
     """What the AI service would get. `kept` says why nothing would go ("" when it would):
-    `ai_off`, `no_consent` (external without consent in force), `own_document`,
+    `ai_off`, `paused`, `no_consent` (external without consent in force), `own_document`,
     `cloud_model` (local with a model that runs on the internet), or a reason
     of the send log (`excluded_private`, `excluded_flag`, `excluded_label`,
     `blocked_by_guard`). `outgoing` is the request, also when the guard would stop it (so
@@ -79,15 +78,11 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     document = get_document(membership=membership, document_id=document_id)
     row = AISettings.objects.filter(workspace_id=workspace_id).first()
     mode = row.mode if row is not None else AISettings.Mode.OFF
-    if mode == AISettings.Mode.LOCAL:
-        # The own network reads the whole BSN-masked text, whatever preset is stored. (The
-        # pipeline also asks that its provider is named `local`, as `provider_for` makes it
-        # for this mode; a mismatch there masks more, so this never shows less.)
-        preset, policy = str(AISettings.Privacy.FULL), MaskPolicy.bsn_only()
-    else:
-        found = settings_service.privacy(workspace_id)
-        preset, policy = found.in_force, found.policy()
-    if row is None or mode == AISettings.Mode.OFF:
+    # What the pipeline asks and masks (`send_state` takes it from there too).
+    now = settings_service.applied(row)
+    preset = now.preset
+    if row is None or mode not in (AISettings.Mode.EXTERNAL, AISettings.Mode.LOCAL):
+        # Also a stored mode nobody knows: nothing is sent then.
         return RequestPreview(mode=AISettings.Mode.OFF, preset=preset, kept=AI_OFF)
     if mode == AISettings.Mode.EXTERNAL and row.consented_base_url != row.base_url:
         return RequestPreview(mode=mode, preset=preset, kept=NO_CONSENT)
@@ -98,12 +93,15 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     kept = exclusion(document, outside=mode == AISettings.Mode.EXTERNAL)
     if kept is not None:
         return RequestPreview(mode=mode, preset=preset, kept=str(kept))
+    if row.paused:
+        # Last: a letter that would not go without the pause either keeps its own reason.
+        return RequestPreview(mode=mode, preset=preset, kept=PAUSED)
     text = load_text(document)
     persons = active_persons()
     senders = known_senders(workspace_id, membership.user_id, today=today)
     known = known_entities(text, every_person(), senders)
     letter = Letter(_request(text, persons, workspace_id), known)
-    outgoing = prepare(letter, preset, policy)
+    outgoing = prepare(letter, preset, now.policy, now.tasks)
     return RequestPreview(mode=mode, preset=preset, kept=_blocked(outgoing), outgoing=outgoing)
 
 
@@ -141,10 +139,17 @@ SAMPLE_LETTER = (
 
 
 def sample_preview(
-    workspace_id: UUID, *, preset: str, categories: Iterable[str], label_names: bool = True
+    workspace_id: UUID,
+    *,
+    preset: str,
+    categories: Iterable[str],
+    label_names: bool | None = None,
+    persons_task: bool | None = None,
 ) -> RequestPreview:
     """The sample letter as it would go to an external service under `preset` and
-    `categories` (not stored: the settings screen shows a choice before it is saved).
+    `categories` (not stored: the settings screen shows a choice before it is saved), with
+    the tasks as stored, except `persons` when `persons_task` says otherwise. `label_names`
+    None: as saving this choice would set it (`settings_service.choose_label_names`).
     Addressed to the workspace's first person by name, with the workspace's own person and
     label lists. Raises `PrivacyError` for an unknown preset or category. Needs the
     member's RLS context."""
@@ -166,7 +171,13 @@ def sample_preview(
         dictionary = [SAMPLE_PERSON, *dictionary]
     known = known_entities(text, dictionary, (SAMPLE_SENDER,))
     letter = Letter(_request(text, persons, workspace_id), known)
-    outgoing = prepare(letter, preset, mask_policy(preset, chosen, label_names=label_names))
+    stored = settings_service.privacy(workspace_id)
+    names = settings_service.choose_label_names(stored, preset, label_names)
+    chosen_policy = mask_policy(preset, chosen, label_names=names)
+    tasks = stored.tasks
+    if persons_task is not None:
+        tasks = tasks | {"persons"} if persons_task else tasks - {"persons"}
+    outgoing = prepare(letter, preset, chosen_policy, tasks)
     return RequestPreview(
         mode=AISettings.Mode.EXTERNAL, preset=preset, kept=_blocked(outgoing), outgoing=outgoing
     )

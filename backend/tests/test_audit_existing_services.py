@@ -23,6 +23,7 @@ from apps.rules.models import Rule
 from apps.rules.schemas import RuleIn
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
+from tests.ai_privacy_support import agree_to_service
 from tests.documents_support import make_person
 from tests.factories import UserFactory
 from tests.helpers import post_json
@@ -205,14 +206,14 @@ def test_ai_settings_change_is_logged_beside_the_consent_event(
     admin = admin_of(ws_a)
     client.force_login(admin)
 
-    r = client.put(
-        f"/api/v1/workspaces/{ws_a.id}/ai",
+    r = agree_to_service(
+        client,
+        ws_a,
         {
             "mode": "external",
             "api_key": "nep-sleutel",
             "consent_address": "https://api.mistral.ai/v1",
         },
-        content_type="application/json",
     )
 
     assert r.status_code == 200, r.content

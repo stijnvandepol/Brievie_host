@@ -914,6 +914,7 @@ def document_out(
         summary_by_ai=document.summary_by_ai,
         never_to_ai=document.never_to_ai,
         can_switch_off_never_to_ai=may_switch_ai_back_on(document, from_web=from_web),
+        ai_kept_reason=document.ai_kept_reason,
         pages=[
             PageOut(index=page.index, ocr_text=page.ocr_text)
             for page in document.pages.order_by("index")
@@ -1107,7 +1108,8 @@ def retry_processing(*, workspace: Workspace, document_id: UUID) -> Document:
             )
         document.status = Document.Status.PROCESSING
         document.failure_code = ""
-        document.save(update_fields=["status", "failure_code", "updated_at"])
+        document.ai_kept_reason = ""
+        document.save(update_fields=["status", "failure_code", "ai_kept_reason", "updated_at"])
         defer_processing(workspace_id=workspace.id, document_id=document.id)
     return document
 

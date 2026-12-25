@@ -151,6 +151,7 @@ def get_setup_checklist(request: HttpRequest, response: HttpResponse) -> SetupCh
         scan_folder_mounted=found.scan_folder_mounted,
         scan_folder_on=found.scan_folder_on,
         ai_mode=found.ai_mode,
+        ai_paused=found.ai_paused,
         sso_enabled=found.sso_enabled,
     )
 

@@ -29,6 +29,7 @@ def test_db_defaults_for_new_columns() -> None:
     assert _column_default("documents_document", "kind") == "'letter'::character varying"
     assert _column_default("documents_document", "title") == "''::character varying"
     assert _column_default("documents_document", "remind_days") == "30"
+    assert _column_default("documents_document", "ai_kept_reason") == "''::character varying"
     assert _column_default("documents_document", "expires_on") is None
     assert _column_default("documents_document", "retain_until") is None
 

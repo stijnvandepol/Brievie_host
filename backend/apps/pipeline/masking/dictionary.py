@@ -31,7 +31,7 @@ Known IBANs and customer numbers are compared without spaces, dots and hyphens, 
 """
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
 from enum import IntEnum
 from types import MappingProxyType
@@ -47,7 +47,7 @@ MIN_FORM_LENGTH = 3
 # right after name context ("Beste Jo,", "Geachte heer Ng,", "dhr. E. Ng").
 SHORT_FORM_LENGTH = 2
 
-_PARTICLES = frozenset(
+PARTICLES = frozenset(
     {"van", "de", "der", "den", "ter", "ten", "te", "het", "'t", "in", "op", "la", "le",
      "du", "von", "vande", "vander", "d'"}
 )  # fmt: skip
@@ -89,7 +89,7 @@ def surname_of(display_name: str) -> str | None:
     if len(words) < 2:
         return None
     for index in range(1, len(words) - 1):
-        if words[index].casefold() in _PARTICLES:
+        if words[index].casefold() in PARTICLES:
             return " ".join(words[index:])
     return words[-1]
 
@@ -104,7 +104,7 @@ def given_name_of(display_name: str) -> str | None:
 
 def is_short_word(word: str) -> bool:
     """A name word of two letters that is no particle ("Jo", "Li", "Ng"; not "de")."""
-    return len(word) == SHORT_FORM_LENGTH and word.isalpha() and word.casefold() not in _PARTICLES
+    return len(word) == SHORT_FORM_LENGTH and word.isalpha() and word.casefold() not in PARTICLES
 
 
 def surname_halves(surname: str) -> list[str]:
@@ -166,7 +166,7 @@ def _word_forms(phrase: str) -> Iterator[tuple[str, Shape]]:
     for word in words[1:] if len(words) > 1 else []:
         for part in dict.fromkeys([word, *word.split("-")]):
             # "Vander" is a word of the name for the guard, so for this layer too.
-            if part.casefold() not in _PARTICLES or part.casefold() in ("vande", "vander"):
+            if part.casefold() not in PARTICLES or part.casefold() in ("vande", "vander"):
                 yield part, Shape.WORD
     for word in words:
         for part in word.split("-"):
@@ -297,7 +297,7 @@ def name_context(text: str, start: int, givens: frozenset[str]) -> bool:
     if not window[-1:].isspace():
         return False
     words = window.split()
-    while words and words[-1].casefold() in _PARTICLES:
+    while words and words[-1].casefold() in PARTICLES:
         words.pop()
     return bool(words) and _letters(words[-1]) in givens
 
@@ -473,6 +473,13 @@ def _letters_only(prepared: Prepared) -> tuple[str, tuple[int, ...]]:
     return "".join(chars), tuple(origin)
 
 
+def _flat(phrase: str) -> str:
+    """The letters and digits of `phrase`, folded. However a letter spaces, splits or
+    pluralises the phrase, its own letters and digits (`_letters_only`) hold this: when they
+    do not, the phrase is not there."""
+    return "".join(char for char in normalise(phrase) if char.isalnum())
+
+
 def _split_spans(
     original: str, letters: tuple[str, tuple[int, ...]], phrase: str
 ) -> Iterator[tuple[int, int]]:
@@ -481,7 +488,7 @@ def _split_spans(
     it. Across a comma, colon, semicolon or bracket each piece of a longer name is a span
     of its own ("Lotte, Hoekstra" is two), as the guard reads the name across it."""
     flat, origin = letters
-    needle = "".join(char for char in normalise(phrase) if char.isalnum())
+    needle = _flat(phrase)
     if len(needle) < MIN_FORM_LENGTH:
         return
     position = flat.find(needle)
@@ -513,17 +520,32 @@ def _with_s(
             yield start, end
 
 
-def person_spans(
-    prepared: Prepared, persons: Sequence[KnownPerson], forms: Sequence[NameForm]
-) -> Iterator[Span]:
-    """Every place a known person is named. One person: key `person:<id>`, restored to
-    the display name by default. A form of several persons: key `name:<form>`.
+@dataclass(frozen=True, slots=True)
+class _Wanted:
+    """One form to look for, with what a match of it means."""
 
-    A derived form (surname, given name) has the rank of a keyword: it loses to a date or
-    an amount it touches, which a form the workspace typed never does.
-    """
+    form: NameForm
+    flat: str
+    key: str
+    primary: str
+    everyone: frozenset[UUID]
+    given: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class PersonForms:
+    """Every form of the known persons, ready to look for in any number of texts."""
+
+    wanted: tuple[_Wanted, ...]
+    givens: frozenset[str]
+    partners: Partners
+
+
+def person_forms(persons: Sequence[KnownPerson]) -> PersonForms:
+    """What `person_spans` looks for: made once per request, not once per text."""
+    forms = name_forms(persons)
     display = {person.person_id: person.display_name for person in persons}
-    givens = {person.person_id: given_name_of(person.display_name) for person in persons}
+    given_names = {person.person_id: given_name_of(person.display_name) for person in persons}
     # Name context: the first word of every name of two words or more, as the guard reads
     # it ("Jo," before "Li", "J." before "Jansen").
     every_given = frozenset(
@@ -532,17 +554,37 @@ def person_spans(
         for phrase in (person.display_name, *person.variants)
         if len(words := phrase.split()) > 1
     )
-    partners = partner_words(persons)
-    text = prepared.original
-    letters = _letters_only(prepared)
+    sharing: dict[str, frozenset[UUID]] = {}
+    for form in forms:
+        needle = normalise(form.phrase)
+        sharing[needle] = sharing.get(needle, frozenset()) | form.person_ids
+    wanted: list[_Wanted] = []
     for form in sorted(forms, key=lambda f: f.shape):
-        single = len(form.person_ids) == 1
-        if single:
+        needle = normalise(form.phrase)
+        key, primary, given = f"name:{needle}", "", None
+        if len(form.person_ids) == 1:
             (person_id,) = form.person_ids
             key, primary = f"person:{person_id}", display[person_id]
-        else:
-            key, primary = f"name:{normalise(form.phrase)}", ""
-        given = givens[next(iter(form.person_ids))] if single else None
+            given = given_names[person_id]
+        wanted.append(_Wanted(form, _flat(form.phrase), key, primary, sharing[needle], given))
+    return PersonForms(tuple(wanted), every_given, partner_words(persons))
+
+
+def person_spans(prepared: Prepared, known: PersonForms) -> Iterator[Span]:
+    """Every place a known person is named. One person: key `person:<id>`, restored to
+    the display name by default. A form of several persons: key `name:<form>`. Either way
+    `Span.persons` holds everybody who has the form, whatever its shape: "Groot" is the
+    surname of Kees Groot and a word of the surname of Jan de Groot.
+
+    A derived form (surname, given name) has the rank of a keyword: it loses to a date or
+    an amount it touches, which a form the workspace typed never does.
+    """
+    text = prepared.original
+    letters = _letters_only(prepared)
+    for wanted in known.wanted:
+        if wanted.flat not in letters[0]:
+            continue
+        form = wanted.form
         found: set[tuple[int, int]] = set()
         if form.shape is Shape.SHORT:
             # Whole as written: never split ("J. O."), never with an "s" ("Jos").
@@ -552,22 +594,38 @@ def person_spans(
             found.update(_split_spans(text, letters, form.phrase))
             found.update(_with_s(prepared, letters, form.phrase))  # "Verbeeks", "VerbeekS"
         for span in sorted(found):
-            accepted = _accepted_span(text, form, span, given, every_given, partners)
+            accepted = _accepted_span(text, form, span, wanted.given, known.givens, known.partners)
             if accepted is not None:
-                yield replace(accepted, key=key, primary=primary)
+                named = replace(
+                    accepted, key=wanted.key, primary=wanted.primary, persons=wanted.everyone
+                )
+                yield named
                 if form.shape is Shape.SHORT and (accepted.start, accepted.end) != span:
                     # The two letters alone as well: "Ng, Marie" may lose to another span
                     # over "Marie", and no other form covers "Ng".
-                    yield replace(accepted, start=span[0], end=span[1], key=key, primary=primary)
+                    yield replace(named, start=span[0], end=span[1])
 
 
-def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Span]:
+@dataclass(frozen=True, slots=True)
+class SenderForm:
+    name: str
+    needle: str
+    flat: str
+
+
+def sender_forms(sender_names: Iterable[str]) -> tuple[SenderForm, ...]:
+    """What `sender_spans` looks for: made once per request, not once per text."""
+    forms = (SenderForm(name, normalise(name), _flat(name)) for name in sender_names)
+    return tuple(form for form in forms if len(form.needle) >= MIN_FORM_LENGTH)
+
+
+def sender_spans(prepared: Prepared, senders: Sequence[SenderForm]) -> Iterator[Span]:
     """Every place a known sender is named (`strict` only)."""
     letters = _letters_only(prepared)
-    for name in sender_names:
-        needle = normalise(name)
-        if len(needle) < MIN_FORM_LENGTH:
+    for sender in senders:
+        if sender.flat not in letters[0]:
             continue
+        name = sender.name
         found: set[tuple[int, int]] = set()
         # With an "s" too ("Rabobanks"), as for persons: the guard reads it so.
         found.update(find_all_phrases(prepared, name, whole_words=True))
@@ -575,7 +633,7 @@ def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Sp
         found.update(_split_spans(prepared.original, letters, name))
         found.update(_with_s(prepared, letters, name))
         for start, end in sorted(found):
-            yield Span(start, end, TagKind.SENDER, f"sender:{needle}", Rank.DICTIONARY)
+            yield Span(start, end, TagKind.SENDER, f"sender:{sender.needle}", Rank.DICTIONARY)
 
 
 def address_spans(prepared: Prepared, addresses: Sequence[str]) -> Iterator[Span]:

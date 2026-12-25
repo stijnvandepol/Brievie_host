@@ -60,6 +60,8 @@ READS: Final = (
     "listDocumentDeliveries",
     # "Wat ziet de AI?": what the AI service would get, for whoever may read the letter.
     "previewAiRequest",
+    # When the letter went to the AI service, for whoever may read it.
+    "listDocumentAiRequests",
 )
 ALLOWED: Final = (
     "confirmDocument",

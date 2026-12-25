@@ -21,3 +21,8 @@ export function dateFormat(options: Intl.DateTimeFormatOptions): DateFormat {
     },
   };
 }
+
+/** A list of words joined with "en" or "and", in the active language. */
+export function formatList(words: string[]): string {
+  return new Intl.ListFormat(formattingLocale(), { type: "conjunction" }).format(words);
+}

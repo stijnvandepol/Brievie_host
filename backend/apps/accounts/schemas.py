@@ -138,6 +138,8 @@ class SetupChecklistOut(Schema):
     scan_folder_on: bool = False
     # off, external or local: a choice, never "not done".
     ai_mode: str = "off"
+    # The AI is on, but an administrator paused it.
+    ai_paused: bool = False
     # Always false until sign-in through the organisation exists.
     sso_enabled: bool = False
 

@@ -5,6 +5,7 @@ import { Button } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
 import type { components } from "../api/schema";
 import { dateFormat } from "../format";
+import { AiSection } from "./ai-section";
 import { ErrorAlert } from "./page";
 import { EmptyState, Loading } from "./ui";
 
@@ -15,15 +16,19 @@ export const SEND_LOG_PAGE = 50;
 
 const dateTime = dateFormat({ dateStyle: "medium", timeStyle: "short" });
 
-/** What happened to the letter, in plain words; a later code shows as it comes. */
-export function outcomeLabel(outcome: string): string {
+/** What happened to the letter, in plain words; a later code shows as it comes. The own network
+ * (`host` "local") may read a private letter, so "privébrief" is not the reason there. Never say
+ * what is: an admin who may not open the letter reads this log too (PRIVACY). */
+export function outcomeLabel(outcome: string, host = ""): string {
   switch (outcome) {
     case "sent":
       return t`Verstuurd`;
     case "failed":
       return t`Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.`;
     case "excluded_private":
-      return t`Niet verstuurd: privébrief`;
+      return host === "local"
+        ? t`Niet verstuurd: deze brief mag niet naar de AI`
+        : t`Niet verstuurd: privébrief`;
     case "excluded_flag":
       return t`Niet verstuurd: Niet naar AI`;
     case "excluded_label":
@@ -37,10 +42,10 @@ export function outcomeLabel(outcome: string): string {
 
 /**
  * How much of the letter the setting sends, by the names of the AI page; a later code shows
- * as it comes. The own network (`host` "local") reads the whole text whatever is chosen.
+ * as it comes. The own network (`host` "local") gets no codes but the BSN whatever is chosen.
  */
 export function presetLabel(preset: string, host = ""): string {
-  if (host === "local") return t`Hele tekst (eigen netwerk)`;
+  if (host === "local") return t`Zonder codes, behalve een BSN`;
   switch (preset) {
     case "full":
       return t`Volledig`;
@@ -71,6 +76,45 @@ export function categoryLabel(category: string): string {
   }
 }
 
+/** What `shared` can hold, in the order it is read out; a later code comes after these. */
+const SHARED_ORDER = [
+  "names",
+  "sender",
+  "addresses",
+  "contact",
+  "numbers",
+  "label_names",
+  "persons",
+];
+
+/** A kind that could go along readable; a later one shows as it comes. */
+function sharedLabel(code: string): string {
+  switch (code) {
+    case "sender":
+      return t`afzender`;
+    case "contact":
+      return t`telefoonnummers en e-mailadressen`;
+    case "label_names":
+      return t`namen van labels`;
+    case "persons":
+      return t`de lijst van personen`;
+    default:
+      return categoryLabel(code);
+  }
+}
+
+/** Which kinds could go along readable, or "" for an empty list: that is Streng as it comes,
+ * or a row from before this was recorded. The server names the list of persons only under
+ * Volledig: with names masked it holds codes. */
+export function readableText(shared: string[]): string {
+  const place = (code: string) => SHARED_ORDER.indexOf(code) + 1 || SHARED_ORDER.length + 1;
+  const kinds = [...shared]
+    .sort((a, b) => place(a) - place(b))
+    .map(sharedLabel)
+    .join(", ");
+  return kinds ? t`Leesbaar mee kon gaan: ${kinds}.` : "";
+}
+
 /** "BSN 2, namen 3", or "Geen" when nothing was masked. */
 export function maskedText(counts: Record<string, number> | undefined): string {
   const parts = Object.entries(counts ?? {})
@@ -87,6 +131,7 @@ function anyCount(counts: Record<string, number> | undefined): boolean {
 function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
   const time = dateTime.format(new Date(entry.created_at));
   const found = maskedText(entry.masked_counts);
+  const readable = readableText(entry.shared ?? []);
   return (
     <tr>
       <th scope="row" className="num">
@@ -98,7 +143,7 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
         <Link
           to="/w/$workspaceId/post/$documentId"
           params={{ workspaceId, documentId: entry.document_id }}
-          aria-label={t`Brief bekijken (gelezen op ${time})`}
+          aria-label={t`Brief bekijken (${time})`}
         >
           {t`Brief bekijken`}
         </Link>
@@ -106,24 +151,25 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
       <td>{entry.host === "local" ? t`Eigen netwerk` : entry.host}</td>
       <td>{entry.model}</td>
       <td>{presetLabel(entry.preset, entry.host)}</td>
-      <td>{outcomeLabel(entry.outcome)}</td>
+      <td>{outcomeLabel(entry.outcome, entry.host)}</td>
       {/* A row the last check stopped holds what it found, not codes that went along. */}
       <td>
         {entry.outcome === "blocked_by_guard" && anyCount(entry.masked_counts)
           ? t`Gevonden: ${found}`
-          : maskedText(entry.masked_counts)}
+          : found}
+        {readable ? <div className="muted small">{readable}</div> : null}
       </td>
     </tr>
   );
 }
 
 /**
- * "Verzendlogboek AI" (admins): per request to the AI, or letter kept from it, when, which service and model,
- * what was sent or why not, and how many values were masked. Never text, names or a key:
- * the server keeps none of that. Newest first, "Meer laden" for the next page (keyset: the
- * last row's time and id).
+ * The log for administrators: per request to the AI, or letter kept from it, when, which service
+ * and model, what was sent or why not, how many values were masked and which kinds could go
+ * along readable. Never text, names or a key: the server keeps none of that. Newest first,
+ * "Meer laden" for the next page (keyset: the last row's time and id).
  */
-export function AiSendLog({ workspaceId }: { workspaceId: string }) {
+function SendLog({ workspaceId }: { workspaceId: string }) {
   const log = useInfiniteQuery({
     queryKey: ["workspaces", workspaceId, "ai", "request-log"],
     initialPageParam: null as { before: string; before_id: string } | null,
@@ -145,10 +191,16 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
     },
   });
   const entries = log.data?.pages.flat() ?? [];
+  const newest = entries[0];
+  let summary = t`Even laden...`;
+  if (newest) {
+    const time = dateTime.format(new Date(newest.created_at));
+    summary = t`Laatst bijgewerkt: ${time}. Bewaard: 180 dagen`;
+  } else if (log.data) summary = t`Het logboek is leeg. Bewaard: 180 dagen`;
+  else if (log.isError) summary = unreadableLog();
   return (
-    <section className="panel panel-pad">
-      <h2>{t`Verzendlogboek AI`}</h2>
-      <p className="muted">{t`Elke keer dat Brievie een brief met AI las: wanneer, naar welke dienst, en of de tekst wegging. Vraagt Brievie het nog een keer, dan staat de brief er twee keer. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen.`}</p>
+    <AiSection title={sentTitle()} summary={summary}>
+      <p className="muted">{t`Elke keer dat Brievie een brief naar een AI stuurde of hem juist tegenhield: wanneer, welke dienst, en of de tekst wegging. Probeert Brievie het opnieuw, dan staat dezelfde brief er vaker. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen.`}</p>
       {log.isPending ? <Loading /> : null}
       <ErrorAlert error={log.error} />
       {log.data && entries.length === 0 ? (
@@ -188,6 +240,27 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
           </Button>
         </div>
       ) : null}
-    </section>
+    </AiSection>
+  );
+}
+
+function sentTitle(): string {
+  return t`4. Wat is er verstuurd?`;
+}
+
+function unreadableLog(): string {
+  return t`Het logboek kan nu niet worden gelezen.`;
+}
+
+/**
+ * "4. Wat is er verstuurd?". Only administrators may read the log, so for a member it is not
+ * asked: they read where each letter tells it.
+ */
+export function AiSentPanel({ workspaceId, admin }: { workspaceId: string; admin: boolean }) {
+  if (admin) return <SendLog workspaceId={workspaceId} />;
+  return (
+    <AiSection title={sentTitle()} summary={t`Te lezen per brief`}>
+      <p>{t`Op de pagina van een brief zie je wat er van die brief is verstuurd.`}</p>
+    </AiSection>
   );
 }

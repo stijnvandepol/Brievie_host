@@ -41,14 +41,20 @@ _ROLE_KINDS: dict[PersonRole, TagKind] = {
 }
 
 
+def _person_forms(known: KnownEntities) -> dictionary.PersonForms:
+    return dictionary.person_forms(known.persons)
+
+
+def _sender_forms(known: KnownEntities) -> tuple[dictionary.SenderForm, ...]:
+    return dictionary.sender_forms((*known.sender_names, *known.uncounted_senders))
+
+
 def _name_spans(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Span]:
     prepared = prepare(text)
-    found = list(
-        dictionary.person_spans(prepared, known.persons, dictionary.name_forms(known.persons))
-    )
+    found = list(dictionary.person_spans(prepared, known.once(_person_forms)))
     found += patterns.birthdate_spans(patterns.ocr_digits(text))
     if policy.strict:
-        found += dictionary.sender_spans(prepared, (*known.sender_names, *known.uncounted_senders))
+        found += dictionary.sender_spans(prepared, known.once(_sender_forms))
         titled = list(names.titled_name_spans(text))
         found += _widened(found, titled)
         found += titled
@@ -276,17 +282,7 @@ def repeated_spans(text: str, spans: list[Span]) -> list[Span]:
                 if mark == "N" and dictionary.is_month_beside_digits(text, start, end):
                     continue  # "1 Jan 2027": a date, also where Jan is a name
                 if start != original.start:
-                    found.append(
-                        Span(
-                            start,
-                            end,
-                            original.kind,
-                            original.key,
-                            original.rank,
-                            original.primary,
-                            original.covers_protected,
-                        )
-                    )
+                    found.append(replace(original, start=start, end=end))
     return found
 
 
@@ -340,6 +336,7 @@ def mask_text(text: str, known: KnownEntities, policy: MaskPolicy) -> MaskResult
         tag_map=allocator.build(source),
         counts=_counts(spans, source.count(MASK) + more_bsns),
         person_tags=MappingProxyType(person_tags),
+        named_persons=frozenset().union(*(span.persons for span in spans)),
     )
 
 

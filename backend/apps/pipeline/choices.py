@@ -10,6 +10,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+# What the AI can be asked to do with a letter, each on or off. Labels are no task here: a
+# request without labels does not ask for them.
+AI_TASKS: tuple[str, ...] = ("summary", "actions", "payment", "persons")
+# The tasks an automatic confirmation needs.
+CONFIRM_TASKS: frozenset[str] = frozenset({"actions", "payment", "persons"})
+
 MAX_PERSONS = 50
 MAX_LABELS = 100
 _SEPARATORS = re.compile(r"[;=]")
@@ -30,6 +36,9 @@ class ExtractionRequest:
     labels: tuple[Choice, ...] = ()
     # The workspace's `summary_language`: the language of the summary and descriptions.
     summary_language: str = "nl"
+    # The tasks (`AI_TASKS`) that are on: the instruction, the schema and the reading of
+    # the answer follow them.
+    tasks: frozenset[str] = frozenset(AI_TASKS)
 
 
 def aliased(

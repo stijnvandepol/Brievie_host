@@ -2,8 +2,10 @@
 emptied after 180 days only through its purge function, one writer, never content."""
 
 import importlib
+import itertools
 import re
 import uuid
+from collections.abc import Iterable
 from datetime import timedelta
 from pathlib import Path
 
@@ -14,10 +16,14 @@ from django.utils import timezone
 from procrastinate.contrib.django import app as procrastinate_app
 
 from apps.pipeline import jobs, send_log
-from apps.pipeline.models import AIRequestLog
+from apps.pipeline.choices import AI_TASKS
+from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
+from apps.pipeline.settings_service import SHARED_CODES, shared_items
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 from apps.workspaces.rls import SETTING_NAME
+from tests.ai_privacy_support import choose_privacy, external_with_consent, own_network
+from tests.test_pipeline_steps import FakeProvider, answer, make_document, run
 
 APP_ROLE = "brievie_app"
 TABLE = "pipeline_airequestlog"
@@ -40,6 +46,7 @@ def add_row(
     notice_version: int = 1,
     preset: str = "masked",
     counts: dict[str, int] | None = None,
+    shared: Iterable[str] = (),
     age_days: int = 0,
 ) -> uuid.UUID:
     """A row through the one writer, aged as the owner (who may update) when asked."""
@@ -52,6 +59,7 @@ def add_row(
         outcome=outcome,
         preset=preset,
         counts=counts,
+        shared=shared,
     )
     if age_days:
         with workspace_context(workspace.id, actor=SYSTEM):
@@ -126,6 +134,87 @@ def test_a_row_holds_no_text_of_the_letter(ws_a: Workspace) -> None:
 
     for word in ("Jan", "Vries", "polis", "4471"):
         assert word not in stored
+
+
+# --- what went along readable ------------------------------------------------------------
+
+EVERYTHING = ["addresses", "contact", "label_names", "names", "numbers", "persons", "sender"]
+
+
+def shared_of_the_rows(workspace: Workspace) -> list[tuple[str, list[str]]]:
+    """(outcome, shared) of the workspace's rows, the oldest first."""
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return list(AIRequestLog.objects.order_by("created_at").values_list("outcome", "shared"))
+
+
+@pytest.mark.usefixtures("without_preset_rules")
+@pytest.mark.parametrize(
+    ("choice", "shared"),
+    [
+        # Without `persons`: they went as codes.
+        ("masked without numbers", ["label_names", "numbers", "sender"]),
+        ("full", EVERYTHING),
+        ("local", []),
+    ],
+)
+def test_a_row_says_what_went_readable(ws_a: Workspace, choice: str, shared: list[str]) -> None:
+    provider = FakeProvider(answer())
+    if choice == "local":
+        own_network(ws_a)
+        provider.name = "local"
+    else:
+        external_with_consent(ws_a)
+        if choice == "full":
+            choose_privacy(ws_a, "full")
+        else:
+            choose_privacy(ws_a, "masked", ["names", "addresses", "contact"])
+
+    run(ws_a, make_document(ws_a), provider)
+
+    assert shared_of_the_rows(ws_a) == [("sent", shared)]
+
+
+@pytest.mark.usefixtures("without_preset_rules")
+def test_each_try_says_what_went_readable_in_it(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "full")
+    provider = FakeProvider("geen JSON", answer())
+    provider.during_call = lambda: choose_privacy(ws_a, "strict")
+
+    run(ws_a, make_document(ws_a), provider)
+
+    assert shared_of_the_rows(ws_a) == [("failed", EVERYTHING), ("sent", [])]
+
+
+@pytest.mark.parametrize("shared", [["numbers", "Zorg"], ["Jan de Vries"], "numbers"])
+def test_shared_holds_known_codes_only(ws_a: Workspace, shared: Iterable[str]) -> None:
+    with pytest.raises(ValueError, match="known codes only"):
+        add_row(ws_a, shared=shared)
+
+    assert documents_in(ws_a) == set()
+
+
+def test_shared_is_stored_once_and_sorted(ws_a: Workspace) -> None:
+    document_id = add_row(ws_a, shared=["sender", "numbers", "sender"])
+
+    assert row_of(ws_a, document_id).shared == ["numbers", "sender"]
+
+
+@pytest.mark.parametrize("outcome", ["excluded_private", "blocked_by_guard"])
+def test_a_kept_letter_shared_nothing(ws_a: Workspace, outcome: str) -> None:
+    document_id = add_row(ws_a, outcome=AIRequestLog.Outcome(outcome), shared=["numbers"])
+
+    assert row_of(ws_a, document_id).shared == []
+
+
+def test_the_known_codes_are_all_that_a_choice_can_share() -> None:
+    found: set[str] = set()
+    for preset in AISettings.Privacy.values:
+        for size in range(len(PRIVACY_CATEGORIES) + 1):
+            for categories in itertools.combinations(PRIVACY_CATEGORIES, size):
+                for label_names in (False, True):
+                    found |= shared_items(preset, categories, label_names, AI_TASKS)
+    assert found == SHARED_CODES
 
 
 _WRITES = re.compile(r"AIRequestLog\.objects\.(create|bulk_create|update|get_or_create)")

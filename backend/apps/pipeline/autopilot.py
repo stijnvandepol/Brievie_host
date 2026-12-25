@@ -436,7 +436,8 @@ def decide_confirmation(
         document_type=document_type,
         letter_date=day,
         summary=summary.value if summary is not None else "",
-        summary_by_ai=True,
+        # Without a summary there is nothing the AI wrote.
+        summary_by_ai=summary is not None and bool(summary.value.strip()),
         tasks=tasks,
         sets_organisation=False,
     )

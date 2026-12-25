@@ -16,6 +16,13 @@ def all_privacy_categories() -> list[str]:
     return list(PRIVACY_CATEGORIES)
 
 
+def default_ai_tasks() -> list[str]:
+    """The default of `AISettings.tasks`: what the AI did for every workspace before the tasks
+    could be switched off. Written out: a task a later version adds to `choices.AI_TASKS` is
+    off until an administrator switches it on, so it never joins this list."""
+    return ["summary", "actions", "payment", "persons"]
+
+
 class AISettings(WorkspaceModel):
     """How a workspace has its documents read: not at all, or by an AI service."""
 
@@ -29,7 +36,8 @@ class AISettings(WorkspaceModel):
 
         # Recognised names, addresses, contact details and numbers become tags.
         MASKED = "masked", _("Gemaskeerd")
-        # Masked, a known sender becomes [AFZENDER], persons get roles, no label names.
+        # Masked, a known sender becomes [AFZENDER], persons get roles; label names stay back
+        # unless an administrator lets them go along.
         STRICT = "strict", _("Streng")
         # The whole text with only the BSN masked: what was sent before presets existed.
         FULL = "full", _("Volledig")
@@ -59,7 +67,7 @@ class AISettings(WorkspaceModel):
     # The version of the external service's notice the consent in force was given under
     # (`settings_service.EXTERNAL_NOTICE_VERSION` at that moment); 0 without one. Written
     # only by `settings_service`: `configure` when consent is granted, and
-    # `configure_privacy` when an administrator agrees to the notice again to choose `full`.
+    # `configure_privacy` or `configure_tasks` when an administrator agrees to it again.
     # The send log records it.
     external_notice_version = models.PositiveSmallIntegerField(default=0)
     # The privacy preset for an external service, and the categories `masked` and `strict`
@@ -69,9 +77,17 @@ class AISettings(WorkspaceModel):
         max_length=10, choices=Privacy.choices, default=Privacy.MASKED
     )
     privacy_categories = models.JSONField(default=all_privacy_categories)
-    # Whether the names of the workspace's labels go along under `masked` and `full` (never
-    # under `strict`, always to a service on the own network). Written with the preset.
+    # Whether the names of the workspace's labels go along, to an external service and on the
+    # own network. Another preset sets it to its default (off under `strict`); on under
+    # `strict` it waits for notice 4 (`settings_service.STRICT_LABELS_FROM_NOTICE`). Written
+    # with the preset, or as one of the choices (`settings_service.configure_tasks`).
     privacy_label_names = models.BooleanField(default=True)
+    # What the AI is asked to do (codes of `choices.AI_TASKS`), for every kind of service.
+    # Anything else than a list of codes asks for nothing. Written only by
+    # `settings_service.configure_tasks`, audited.
+    tasks = models.JSONField(default=default_ai_tasks)
+    # Whether the AI is paused: nothing goes to it, and every choice stays.
+    paused = models.BooleanField(default=False)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -99,7 +115,8 @@ class AIConsentEvent(WorkspaceModel):
         CHANGED = "changed"
         SWITCHED_OFF = "switched_off"
         # The administrator read the external notice again and agreed that more goes to the
-        # service in force: a wider privacy preset, a category no longer masked, label names.
+        # service in force: a wider privacy preset, a category no longer masked, label names,
+        # the list of persons. It covers the whole choice stored then (`shared`).
         NOTICE_AGREED = "notice_agreed"
 
     event = models.CharField(max_length=20, choices=Event.choices)
@@ -136,7 +153,8 @@ class AIRequestLog(WorkspaceModel):
     """One request to the AI service for a letter, or a letter kept from it and why. A letter
     asked about twice has two rows.
 
-    The send log an administrator reads (`listAiRequestLog`). Counts and codes only: never
+    The send log an administrator reads (`listAiRequestLog`); whoever may read a letter sees
+    the requests about it that left (`listDocumentAiRequests`). Counts and codes only: never
     the letter's text, the prompt, the key, a name or the full address. Append-only for
     the application's role (migration 0006); rows older than `send_log.RETENTION_DAYS` go
     only through the purge function of that migration. Written only by
@@ -182,11 +200,18 @@ class AIRequestLog(WorkspaceModel):
     # The version of the external AI notice in force (0 for a service on the own network,
     # which needs no consent).
     notice_version = models.PositiveSmallIntegerField(default=0)
+    # `sent` and `failed`: what went along readable, codes of `settings_service.shared_items`.
+    # Empty for the own network, a letter kept back and rows from before it was kept.
+    shared = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering: ClassVar[list[str]] = ["-created_at", "-id"]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["workspace", "-created_at"], name="pipeline_airequest_latest"),
+            models.Index(
+                fields=["workspace", "document_id", "-created_at"],
+                name="pipeline_airequest_letter",
+            ),
         ]
 
     def __str__(self) -> str:
