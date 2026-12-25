@@ -22,6 +22,7 @@ from apps.common.errors import ApiError
 from apps.documents.models import Document
 from apps.people import post_grants
 from apps.people.models import Person
+from apps.pipeline import api as pipeline_api
 from apps.pipeline import exclusion_settings, settings_service
 from apps.pipeline.exclusion_settings import MAX_KNOWN_SENDERS, MAX_SENDERS, Target
 from apps.pipeline.models import AIExclusion, AISettings
@@ -172,8 +173,11 @@ def test_one_audit_row_per_change_that_names_nobody(ws_a: Workspace, kind: str) 
         {"kind": "sender", "sender": "-- ... --"},
         {"kind": "sender", "sender": "Klant 123456782"},
         {"kind": "sender", "sender": "Klant [BSN]"},
-        # Turns the text around; half a character, which the database cannot store.
-        {"kind": "sender", "sender": "Vatten\u202efall"},
+        # Nothing left without what nobody sees; a control character; half a character, which
+        # the database cannot store.
+        {"kind": "sender", "sender": "\u200b\u00ad\u202e"},
+        {"kind": "sender", "sender": "Klant 1234\u200b56782"},
+        {"kind": "sender", "sender": "Vatten\x07fall"},
         {"kind": "sender", "sender": "Vatten\ud800fall"},
         {"kind": "subject"},
         {"kind": "subject", "code": "watch_folder"},
@@ -228,6 +232,7 @@ def test_a_database_error_never_tells_the_name(
         )
 
     assert (error.value.status, error.value.code) == (409, "try_again")
+    assert (error.value.__context__, error.value.__cause__) == (None, None)
     assert SENDER not in "".join(traceback.format_exception(error.value))
     assert SENDER not in caplog.text
     assert SENDER not in repr(target)
@@ -261,6 +266,34 @@ def test_a_sender_keeps_its_spelling(ws_a: Workspace) -> None:
         assert _put(client, ws_a, body).status_code == 200
 
     assert client.get(_url(ws_a)).json()["senders"] == ["ING Bank N.V.", "Ns"]
+
+
+@pytest.mark.usefixtures("without_preset_rules")
+@pytest.mark.parametrize(
+    ("pasted", "stored"),
+    [
+        ("Vatten\u00adfall", "Vattenfall"),
+        ("\u200bVattenfall\u200b N.V.\ufeff", "Vattenfall N.V."),
+        ("\u202aVattenfall\u202c", "Vattenfall"),
+        # A short name counts only in its own spelling, so what is stored must be clean.
+        ("N\u200bs", "Ns"),
+    ],
+)
+def test_a_pasted_sender_is_stored_without_what_nobody_sees_and_found(
+    ws_a: Workspace, pasted: str, stored: str
+) -> None:
+    provider = ai_on(ws_a, "external")
+    client = as_user(admin_of(ws_a))
+
+    response = _put(client, ws_a, {"kind": "sender", "sender": pasted, "never": True})
+
+    assert response.status_code == 200, response.json()
+    assert response.json()["senders"] == [stored]
+    document = make_document(ws_a, text=f"{stored}\nPostbus 1\nUw meterstand is verwerkt.")
+    run(ws_a, document, provider)
+    assert provider.requests == []
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert Document.objects.get(id=document.id).ai_kept_reason == "sender"
 
 
 def test_the_list_of_senders_has_an_end(ws_a: Workspace) -> None:
@@ -384,6 +417,23 @@ def test_only_an_administrator_in_the_web_reads_or_sets_them(ws_a: Workspace, ro
     refused = device.put(_url(ws_a), off, content_type="application/json", headers=token)
     assert refused.status_code == 401
     assert len(_rows(ws_a)) == 1
+
+
+def test_the_choices_have_a_rate_limit_per_administrator(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    throttle = pipeline_api.EXCLUSIONS_THROTTLE
+    assert (throttle.num_requests, throttle.duration) == (60, 600)
+    monkeypatch.setattr(throttle, "num_requests", 2)
+    client = as_user(admin_of(ws_a))
+    body: Body = {"kind": "subject", "code": "debt", "never": True}
+
+    answers = [_put(client, ws_a, body) for _ in range(3)]
+
+    assert [answer.status_code for answer in answers] == [200, 200, 429]
+    assert answers[-1].json()["code"] == "too_many_attempts"
+    assert client.get(_url(ws_a)).status_code == 200
+    assert _put(as_user(_second_admin(ws_a)), ws_a, body).status_code == 200
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -607,3 +657,25 @@ def test_a_choice_and_the_delete_of_its_person_at_once(
     assert [row.values["on"] for row in _audit(h.workspace)] == (
         [] if deleted_first else [True, False]
     )
+
+
+@pytest.mark.django_db(transaction=True)
+def test_taking_a_choice_off_and_the_delete_of_its_person_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The person stands on "Nooit", so the delete needs the settings row too. Whoever took
+    that row before the person would now wait for the delete, and the delete for them."""
+    h = home()
+    target = _target(h.workspace, "person")
+    one, two = as_user(h.anne), as_user(_second_admin(h.workspace))
+    assert _put(one, h.workspace, {**target, "never": True}).status_code == 200
+    pause = _held(monkeypatch, post_grants, "end_for_person")
+
+    statuses = pause.run(
+        lambda: two.delete(f"/api/v1/workspaces/{h.workspace.id}/persons/{target['person_id']}"),
+        lambda: _put(one, h.workspace, {**target, "never": False, "confirmed": True}),
+    )
+
+    assert statuses == (204, 404)
+    assert _rows(h.workspace) == []
+    assert [row.values["on"] for row in _audit(h.workspace)] == [True, False]

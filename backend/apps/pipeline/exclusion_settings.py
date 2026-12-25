@@ -166,9 +166,13 @@ def forget_person(workspace_id: UUID, person_id: UUID, *, actor: AuditActor) -> 
 
 
 def checked(target: Target) -> Target:
-    """`target` with a tidied sender (its spelling stays: a short name counts only as typed or
-    in capitals), or 422 `ai_exclusion_invalid`. No database."""
-    sender = unicodedata.normalize("NFC", " ".join(target.sender.split()))
+    """`target` with a tidied sender, or 422 `ai_exclusion_invalid`. No database.
+
+    The spelling stays (a short name counts only as typed or in capitals), but not the format
+    characters nobody sees, which come along with pasted text (a soft hyphen, a zero-width
+    space, a direction mark): a letter is compared without them too (`common.text`)."""
+    seen = "".join(char for char in target.sender if unicodedata.category(char) != "Cf")
+    sender = unicodedata.normalize("NFC", " ".join(seen.split()))
     if target.kind == Kind.SENDER:
         fits = target.person_id is None and target.code == ""
         if fits and not _is_sender(sender):
@@ -192,8 +196,8 @@ def checked(target: Target) -> Target:
 
 def _is_sender(sender: str) -> bool:
     """Whether a sender can stand on the list. The name without its legal form counts: "A B.V."
-    would keep every letter with a loose A. Not printable: a control character, one that turns
-    the text around or half a character, which the database refuses."""
+    would keep every letter with a loose A. Not printable: a control character, or half a
+    character, which the database refuses."""
     if (
         not _SENDER_MIN <= len(sender) <= SENDER_MAX_LENGTH
         or not sender.isprintable()
@@ -243,6 +247,7 @@ def _add(workspace_id: UUID, target: Target) -> None:
             _('Er staan al %(max)d afzenders op "Nooit naar AI". Haal er eerst een af.')
             % {"max": MAX_SENDERS},
         )
+    stored = False
     try:
         with transaction.atomic():
             AIExclusion.objects.create(
@@ -252,13 +257,17 @@ def _add(workspace_id: UUID, target: Target) -> None:
                 sender=target.sender,
                 code=target.code,
             )
+        stored = True
     except IntegrityError:
-        # Checked and locked above, so not expected. Its text holds the name: not passed on.
+        # Checked and locked above, so not expected. Its text holds the name: dropped here, and
+        # raised only after this block, or the new error would still carry it.
+        pass
+    if not stored:
         raise ApiError(
             409,
             "try_again",
             _("Dit lukte niet door een andere wijziging. Probeer het opnieuw."),
-        ) from None
+        )
 
 
 def _record(workspace_id: UUID, actor: AuditActor, target: Target, *, never: bool) -> None:

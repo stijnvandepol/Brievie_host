@@ -56,6 +56,7 @@ router = Router(tags=["ai"])
 _AI = "/workspaces/{workspace_id}/ai"
 # The web interface or the app; the user is recorded beside it.
 API = "api"
+EXCLUSIONS_THROTTLE = CallerThrottle("ai_exclusions", "60/10m")
 
 
 @router.get(
@@ -682,7 +683,7 @@ def list_ai_exclusions(
         **BODY_ERRORS,
     },
     auth=session_auth,
-    throttle=CallerThrottle("ai_exclusions", "60/10m"),
+    throttle=EXCLUSIONS_THROTTLE,
     operation_id="setAiExclusion",
     description=(
         'Put one person, sender, subject or the scan folder on "Nooit naar AI" (`never`) or '

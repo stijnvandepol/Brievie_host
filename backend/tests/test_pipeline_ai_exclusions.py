@@ -320,7 +320,9 @@ def test_a_choice_made_before_a_manual_retry_does_not_say_it_stayed_home(
     client = Client()
     client.force_login(admin_of(ws_a))
 
-    response = client.post(f"{documents_url(ws_a.id)}/{document.id}/retry")
+    response = client.post(
+        f"{documents_url(ws_a.id)}/{document.id}/retry", content_type="application/json"
+    )
     assert response.status_code == 202, response.json()
     _run_job(ws_a, document, provider)
     _run_job(ws_a, other, provider)
