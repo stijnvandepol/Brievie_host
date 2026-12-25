@@ -16,15 +16,19 @@ export const SEND_LOG_PAGE = 50;
 
 const dateTime = dateFormat({ dateStyle: "medium", timeStyle: "short" });
 
-/** What happened to the letter, in plain words; a later code shows as it comes. */
-export function outcomeLabel(outcome: string): string {
+/** What happened to the letter, in plain words; a later code shows as it comes. The own network
+ * (`host` "local") may read a private letter: the server's `excluded_private` there means that
+ * "Niet naar AI" or a label holds the letter back as well (see `keptText`). */
+export function outcomeLabel(outcome: string, host = ""): string {
   switch (outcome) {
     case "sent":
       return t`Verstuurd`;
     case "failed":
       return t`Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.`;
     case "excluded_private":
-      return t`Niet verstuurd: privébrief`;
+      return host === "local"
+        ? t`Niet verstuurd: Niet naar AI of label Nooit naar AI`
+        : t`Niet verstuurd: privébrief`;
     case "excluded_flag":
       return t`Niet verstuurd: Niet naar AI`;
     case "excluded_label":
@@ -147,7 +151,7 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
       <td>{entry.host === "local" ? t`Eigen netwerk` : entry.host}</td>
       <td>{entry.model}</td>
       <td>{presetLabel(entry.preset, entry.host)}</td>
-      <td>{outcomeLabel(entry.outcome)}</td>
+      <td>{outcomeLabel(entry.outcome, entry.host)}</td>
       {/* A row the last check stopped holds what it found, not codes that went along. */}
       <td>
         {entry.outcome === "blocked_by_guard" && anyCount(entry.masked_counts)

@@ -5415,6 +5415,10 @@ msgid "Niet verstuurd: Niet naar AI"
 msgstr "Not sent: letter set to Not sent to AI"
 
 #: src/components/ai-send-log.tsx
+msgid "Niet verstuurd: Niet naar AI of label Nooit naar AI"
+msgstr "Not sent: letter set to Not sent to AI, or label Never sent to AI"
+
+#: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: privébrief"
 msgstr "Not sent: private letter"
 

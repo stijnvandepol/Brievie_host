@@ -69,6 +69,10 @@ describe("the words of the send log", () => {
   it("says each outcome in plain words and shows an unknown one as it comes", () => {
     expect(outcomeLabel("sent")).toBe("Verstuurd");
     expect(outcomeLabel("excluded_private")).toBe("Niet verstuurd: privébrief");
+    // The own network reads private letters: there something else holds the letter back.
+    expect(outcomeLabel("excluded_private", "local")).toBe(
+      "Niet verstuurd: Niet naar AI of label Nooit naar AI",
+    );
     expect(outcomeLabel("excluded_flag")).toBe("Niet verstuurd: Niet naar AI");
     expect(outcomeLabel("excluded_label")).toBe("Niet verstuurd: label Nooit naar AI");
     expect(outcomeLabel("blocked_by_guard")).toBe(
