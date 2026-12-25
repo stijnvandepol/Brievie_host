@@ -244,6 +244,20 @@ def test_strict_also_leaves_out_a_label_with_a_known_sender() -> None:
     assert mask_label_list(labels, KNOWN, MASKED) == labels
 
 
+def test_strict_also_leaves_out_a_label_with_a_name_after_a_title() -> None:
+    """The guard does not know such a name; Streng promises it stays back."""
+    labels = (
+        Choice("L1", uuid.uuid4(), "Mevrouw Hendriks"),
+        Choice("L2", uuid.uuid4(), "Post van dhr. Oosterling"),
+        Choice("L3", uuid.uuid4(), "Zorg"),
+        Choice("L4", uuid.uuid4(), "Huis en tuin"),
+    )
+
+    assert guard_scan("Mevrouw Hendriks", KNOWN, STRICT).total == 0
+    assert mask_label_list(labels, KNOWN, STRICT) == labels[2:]
+    assert mask_label_list(labels, KNOWN, MASKED) == labels
+
+
 def test_a_label_with_a_given_name_or_a_split_number_is_left_out() -> None:
     labels = (
         Choice("L1", uuid.uuid4(), "Post Petra"),
