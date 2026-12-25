@@ -10,10 +10,11 @@ the masked text and the tag map are left out, so a log line or a traceback that 
 result shows counts only.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from types import MappingProxyType
+from typing import cast
 from uuid import UUID
 
 from apps.pipeline.masking.tags import TagMap
@@ -108,6 +109,10 @@ class KnownEntities:
     letters. The masker and the guard treat them as senders; the caller shows only the
     counts of a run without them (`apps.pipeline.outgoing.prepare`), so no count tells that
     such a letter exists.
+
+    A letter and each of its labels are read with the same entities, so what a reader derives
+    from them (the forms of every name) is made once and kept here (`once`): for as long as
+    this object lives, never longer.
     """
 
     persons: tuple[KnownPerson, ...] = ()
@@ -116,6 +121,14 @@ class KnownEntities:
     customer_numbers: tuple[str, ...] = ()
     sender_names: tuple[str, ...] = ()
     uncounted_senders: tuple[str, ...] = ()
+    _made: dict[object, object] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def once[T](self, make: "Callable[[KnownEntities], T]") -> T:
+        """`make(self)`, made at the first call and the same object after that. The masker
+        and the guard each bring their own `make`: neither reads what the other derived."""
+        if make not in self._made:
+            self._made[make] = make(self)
+        return cast(T, self._made[make])
 
 
 @dataclass(frozen=True, slots=True)

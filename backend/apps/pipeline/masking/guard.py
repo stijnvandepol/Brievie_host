@@ -265,7 +265,22 @@ def _short_word(word: str) -> bool:
     return len(word) == _SHORT_LENGTH and word.isalpha() and word.casefold() not in _PARTICLES
 
 
-def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
+@dataclass(frozen=True, slots=True)
+class _Form:
+    phrase: str
+    needle: str  # its letters and digits, folded
+    need: int
+
+
+def _forms_with_senders(known: KnownEntities) -> tuple[_Form, ...]:
+    return _name_forms(known, senders=True)
+
+
+def _forms_of_persons(known: KnownEntities) -> tuple[_Form, ...]:
+    return _name_forms(known, senders=False)
+
+
+def _name_forms(known: KnownEntities, *, senders: bool) -> tuple[_Form, ...]:
     """Every name and name word to look for, and what it needs: a whole name and the
     words after the given name together nothing; a single word of a longer name a capital
     or name context (the given name a capital and no date shape)."""
@@ -281,10 +296,10 @@ def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
             add(phrase, _ANY_CASE)
             for form, need in _phrase_forms(phrase):
                 add(form, need)
-    if policy.strict:
+    if senders:
         for name in (*known.sender_names, *known.uncounted_senders):
             add(name, _ANY_CASE)
-    return forms
+    return tuple(_Form(form, _flat_needle(form), need) for form, need in forms.items())
 
 
 def _phrase_forms(phrase: str) -> Iterator[tuple[str, int]]:
@@ -705,10 +720,8 @@ _HALVES_NEXT = re.compile(
 )
 
 
-def _halves_beside(text: str, known: KnownEntities) -> frozenset[int]:
-    """Where a word starts that names a person together with the word beside it, either way
-    round, in any case and across a comma or the like ("verbeek, sanne", "verbeek/sanne",
-    "jan, de vries"): the starts of both words."""
+def _name_pairs(known: KnownEntities) -> frozenset[tuple[str, str]]:
+    """Every two words that name a person beside each other, folded."""
     pairs: set[tuple[str, str]] = set()
     for person in known.persons:
         for phrase in (person.display_name, *person.variants):
@@ -719,6 +732,13 @@ def _halves_beside(text: str, known: KnownEntities) -> frozenset[int]:
                 if _is_half(place, word, needle := _flat_needle(part))
             ]
             pairs |= {(one, two) for at, one in told for place, two in told if at != place}
+    return frozenset(pairs)
+
+
+def _halves_beside(text: str, pairs: frozenset[tuple[str, str]]) -> frozenset[int]:
+    """Where a word starts that names a person together with the word beside it, either way
+    round, in any case and across a comma or the like ("verbeek, sanne", "verbeek/sanne",
+    "jan, de vries"): the starts of both words."""
     starts: set[int] = set()
     for reading in (_HALVES, _HALVES_NEXT):
         for match in reading.finditer(text):
@@ -758,9 +778,12 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     flat = _flatten(prepare(text))
     found: dict[Category, list[tuple[int, int]]] = {category: [] for category in Category}
     if policy.masks(Category.NAMES):
-        givens = _given_names(known)
-        halves = _halves_beside(text, known)
-        for form, need in _name_forms(known, policy).items():
+        givens = known.once(_given_names)
+        halves = _halves_beside(text, known.once(_name_pairs))
+        for wanted in known.once(_forms_with_senders if policy.strict else _forms_of_persons):
+            if wanted.needle not in flat.text:
+                continue
+            form, need = wanted.phrase, wanted.need
             if need == _SHORT:
                 found[Category.NAMES] += _short_hits(text, flat, form, givens, halves)
                 continue

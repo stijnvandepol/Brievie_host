@@ -152,12 +152,16 @@ def prepare(letter: Letter, preset: str, policy: MaskPolicy, tasks: frozenset[st
     Senders known only from private letters (`KnownEntities.uncounted_senders`) are masked
     and read by the guard, but every count shown (masked, and what the guard found) is
     that of the same letter masked without them, so no count tells that such a letter
-    exists. When only they stop the letter, the stop shows no counts."""
-    result, request, found = _masked(letter, letter.known, policy, tasks)
+    exists. When only they stop the letter, the stop shows no counts. That second pass is for
+    the counts only: it leaves out the label list (the guard let each name through before it was
+    in the list), so a stop that only the list as a whole causes shows no counts either."""
+    result, request, found = _masked(letter, policy, tasks)
     masked, shown_found = result.counts, None
-    if letter.known.uncounted_senders:
+    # Only `strict` masks senders: under another preset the pass would find the same.
+    if policy.strict and letter.known.uncounted_senders:
         public = replace(letter.known, uncounted_senders=())
-        plain, _plain_request, plain_found = _masked(letter, public, policy, tasks)
+        unlabelled = Letter(replace(letter.request, labels=()), public)
+        plain, _plain_request, plain_found = _masked(unlabelled, policy, tasks)
         masked, shown_found = plain.counts, plain_found
     return Outgoing(
         preset=preset,
@@ -172,9 +176,10 @@ def prepare(letter: Letter, preset: str, policy: MaskPolicy, tasks: frozenset[st
 
 
 def _masked(
-    letter: Letter, known: KnownEntities, policy: MaskPolicy, tasks: frozenset[str]
+    letter: Letter, policy: MaskPolicy, tasks: frozenset[str]
 ) -> tuple[MaskResult, ExtractionRequest, MaskCounts]:
-    """The letter's request masked with `known`, and what the guard still finds in it."""
+    """The letter's request masked, and what the guard still finds in it."""
+    known = letter.known
     result = mask_text(letter.request.text, known, policy)
     persons = _offered(letter.request, known, policy) if "persons" in tasks else ()
     request = replace(

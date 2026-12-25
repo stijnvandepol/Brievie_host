@@ -41,14 +41,20 @@ _ROLE_KINDS: dict[PersonRole, TagKind] = {
 }
 
 
+def _person_forms(known: KnownEntities) -> dictionary.PersonForms:
+    return dictionary.person_forms(known.persons)
+
+
+def _sender_forms(known: KnownEntities) -> tuple[dictionary.SenderForm, ...]:
+    return dictionary.sender_forms((*known.sender_names, *known.uncounted_senders))
+
+
 def _name_spans(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Span]:
     prepared = prepare(text)
-    found = list(
-        dictionary.person_spans(prepared, known.persons, dictionary.name_forms(known.persons))
-    )
+    found = list(dictionary.person_spans(prepared, known.once(_person_forms)))
     found += patterns.birthdate_spans(patterns.ocr_digits(text))
     if policy.strict:
-        found += dictionary.sender_spans(prepared, (*known.sender_names, *known.uncounted_senders))
+        found += dictionary.sender_spans(prepared, known.once(_sender_forms))
         titled = list(names.titled_name_spans(text))
         found += _widened(found, titled)
         found += titled

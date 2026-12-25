@@ -273,7 +273,17 @@ def test_no_input_makes_the_masker_slow(unit: str) -> None:
 
 # --- Purity ----------------------------------------------------------------------------------
 
-_STDLIB = {"bisect", "collections", "dataclasses", "enum", "itertools", "re", "types", "uuid"}
+_STDLIB = {
+    "bisect",
+    "collections",
+    "dataclasses",
+    "enum",
+    "itertools",
+    "re",
+    "types",
+    "typing",
+    "uuid",
+}
 _PURE_APPS = {
     "apps.common.payment_ids",
     "apps.common.privacy",
