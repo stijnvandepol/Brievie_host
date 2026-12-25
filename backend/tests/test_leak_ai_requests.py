@@ -262,6 +262,8 @@ def test_a_row_from_before_shared_says_which_categories_were_not_masked(
     shared: list[str],
 ) -> None:
     o = office()
+    # The administrator sees the letter too: else the log leaves out that it was kept.
+    o.state(e=True, d=True, a=False)
     letter = o.letters["finance_letter"]
     _row(letter, outcome, preset=preset, provider=provider, counts=counts)
 

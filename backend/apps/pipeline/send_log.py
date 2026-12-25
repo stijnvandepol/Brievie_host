@@ -16,7 +16,7 @@ from django.utils.translation import gettext as _
 from apps.common.errors import ApiError
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.providers import LLMProvider
-from apps.pipeline.settings_service import LOCAL_PROVIDER_NAME, SHARED_CODES
+from apps.pipeline.settings_service import SHARED_CODES
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 
@@ -33,17 +33,16 @@ MAX_LIMIT = 200
 # At most this many requests of one letter are shown on its page.
 LETTER_LIMIT = 20
 
-# The outcomes of a request that left, or may have.
+# Every outcome is on one of two sides (a test names both, so a new one is a decision).
+# The outcomes of a request that left, or may have: every administrator sees those rows.
 _LEFT = frozenset({Outcome.SENT, Outcome.FAILED})
+# Nothing was sent. The reason can tell what stands in the letter (a choice, or a rule with a
+# label "nooit naar AI", that an administrator made to find out), so such a row is only for who
+# may see the letter. Whatever is not in `_LEFT`, so a new outcome is hidden until decided.
+NOT_SENT = frozenset(Outcome) - _LEFT
 # The outcomes with counts: what was masked in text that went, or may have gone, to the
 # service, and what the last guard found in a request it stopped.
 _COUNTED = _LEFT | {Outcome.BLOCKED_BY_GUARD}
-# The rows that only a choice of the workspace may have made: `excluded_choice`, and a private
-# letter kept from the own network, which reads private letters unless a flag, a label or a
-# choice says no. An external service gets no private letter, so there that row tells nothing.
-_MAY_TELL_A_CHOICE = Q(outcome=Outcome.EXCLUDED_CHOICE) | Q(
-    outcome=Outcome.EXCLUDED_PRIVATE, host=LOCAL_PROVIDER_NAME
-)
 
 
 def record(
@@ -105,17 +104,18 @@ def entries(
     for the next page; rows of the same millisecond are ordered by id, so none is skipped).
     `before` alone: rows strictly older. Needs the caller's RLS context.
 
-    A row that a choice may have made is left out when the member may not see the letter
-    (another's post, in the trash or purged): else an administrator could put a sender or a
-    person on "Nooit" and read here which hidden letters match. Left out before the limit, so a
-    page is as full as without such rows."""
+    A row that says nothing was sent (`NOT_SENT`) is left out when the member may not see the
+    letter (another's post, in the trash or purged): else an administrator could put a sender on
+    "Nooit", or make a rule with a label "nooit naar AI", and read here which hidden letters
+    match. What did leave is always shown: that is what the log is for. Left out before the
+    limit, so a page is as full as without such rows."""
     # Late: apps.documents imports the pipeline, as in `letter_entries`.
     from apps.documents import visibility
 
     seen = visibility.visible_documents(membership).filter(id=OuterRef("document_id"))
     rows = (
         AIRequestLog.objects.filter(workspace_id=membership.workspace_id)
-        .exclude(_MAY_TELL_A_CHOICE & ~Exists(seen))
+        .exclude(Q(outcome__in=sorted(NOT_SENT)) & ~Exists(seen))
         .annotate(shown_at=_Millis("created_at"))
     )
     if before is not None and before_id is not None:
