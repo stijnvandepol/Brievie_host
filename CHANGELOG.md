@@ -23,6 +23,10 @@ de AI op pauze.
 - Gebruik je AI op je eigen netwerk en staat "Namen van labels meesturen" uit? Tot nu toe gold dat
   daar niet. Nu wel: de AI stelt dan geen labels meer voor. Wil je dat wel, zet dan "Labels
   voorstellen" aan.
+- Ga je later terug naar een oudere versie of zet je een back-up terug? Dan krijg je ook de lijst
+  "Nooit naar AI" van die back-up terug. Keuzes van daarna zijn weg, en die brieven gaan dan weer naar
+  de AI. Een versie van vóór deze lijst kent haar niet: dan blijft er niets door thuis. Controleer de
+  lijst na het terugzetten.
 
 ### Toegevoegd
 
@@ -51,9 +55,12 @@ de AI op pauze.
     Van 24 andere brieven, waarvan 16 expres lastig, bleven er 6 ten onrechte thuis. Dit werkt alleen
     bij Nederlandse brieven.
   - Hebben meer mensen in je werkruimte dezelfde achternaam? Dan telt die alleen met een voorletter of
-    voornaam erbij. Een brief aan "Familie de Vries" gaat dan dus wel naar de AI.
+    voornaam erbij. Een brief aan "Familie de Vries" gaat dan dus wel naar de AI. Dat gebeurt ook als er
+    later iemand met dezelfde achternaam bij komt.
   - Geef je een persoon een andere naam of haal je naamvarianten weg? Dan gaan brieven met alleen de
     oude naam weer naar de AI. Laat de oude naam als naamvariant staan.
+  - Verandert er een naam waardoor een persoon op de lijst anders wordt herkend? Dan zien beheerders dat
+    in het logboek, zonder de naam.
 
 ### Gewijzigd
 

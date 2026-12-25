@@ -239,7 +239,7 @@ scan.
 | Choice | A letter stays home when |
 |---|---|
 | A person or department | It names them (below), or they are already on the letter as addressee. Archived persons count too |
-| A sender | The name stands in the first 1,000 characters, whole and without its legal form ("Vattenfall" and "Vattenfall N.V." are one). A sender that a person confirmed or filled in does not count by itself. A name of three characters or fewer ("ING") counts only as typed or in capitals. A letter that names the sender there for another reason stays home too |
+| A sender | The name stands in the first 1,000 characters, whole and without its legal form ("Vattenfall" and "Vattenfall N.V." are one). A sender that a person confirmed or filled in does not count by itself. A name of three characters or fewer ("ING") counts only as typed or in capitals. A name that a hyphen breaks over two lines counts. A letter that names the sender there for another reason stays home too |
 | A subject: health, debts, or police and justice | It holds words of that subject. The page shows the words. Dutch letters only |
 | The scan folder | It came in through the scan folder |
 
@@ -266,18 +266,36 @@ add it.
 
 **When a name counts.** A full name or a written name variant counts anywhere in the letter, and so
 does a surname or first name that nobody else in the workspace has. Somebody who
-is in Brievie by one word ("Roos") counts only with a capital, or right after a salutation or title. A surname that several
+is in Brievie by one word ("Roos") counts only with a capital, or right after a salutation or title; one of
+two characters ("HR") only as it stands in Brievie or in capitals. A surname that several
 persons share counts only with an initial or first name that fits: with Jan and Eva de Vries in the
-workspace, "J. de Vries" and "De Vries, Jan" count for Jan; "Familie de Vries" and "Geachte heer De
+workspace, "J. de Vries" and "De Vries, Jan" count for Jan, and so does "Johannes de Vries" as long as
+nobody known is called that (another first name with the same letter counts too); "Familie de Vries" and "Geachte heer De
 Vries" count for nobody, so **that letter goes**. A first name that several persons share does not
-count by itself either. With a shared surname some forms are still missed, such as "(J.) de Vries"
-and "DE VRIES (J.P.)", and so is a name that was read wrongly from the scan.
+count by itself either. With a shared surname some forms are still missed, such as "(J.) de Vries",
+"DE VRIES (J.P.)" and "Naam de Vries Voorletters J.P.", and so is a name that was read wrongly from the
+scan. In a letter that holds surnames of the workspace thousands of times, everybody with a
+surname that is not read any more counts.
+
+**A namesake makes a name count for less.** When a second Bakker comes into the workspace, "Geachte heer
+Bakker" no longer counts for the first one, and **such letters go to the AI again**; a second Jan does
+the same to "Beste Jan". Any member can add a person, and so can somebody who accepts an invitation.
+Archived persons are namesakes too. The log tells administrators (below).
 
 **Changing a person changes what counts.** The choice follows the person, not the name. After a rename,
 or when name variants are cleared, letters that hold only the old name go to the AI again, without a
 question. Administrators can do that, and members too for a person without an account (not for a
 department). Keep the old name as a name variant. Deleting a person removes the choice, with a row in
 the log.
+
+**The log says when names changed.** Administrators read a row (`ai_exclusion_names_changed`) when a person
+on the list got another name or other variants, or when somebody new or renamed has a first name or
+surname of a person on the list. It says which of the two and who did it, never whose name it is.
+Whoever made the change is told nothing.
+
+**Going back brings back an older list.** After restoring a back-up, also to go back to an older version,
+the list is as it was in that back-up. Choices made since are gone, and new letters they kept home go to
+the AI again. A version from before the list has none at all. Look at the list after every restore.
 
 **The names themselves can still go along.** The list of persons that goes along with other letters
 does not change. An AI on your own network still gets the names of persons on "Nooit naar AI" in that
@@ -298,7 +316,10 @@ sender. The letter's page says to whoever may read the letter what kind of choic
   was off or paused. The log also says when that was, so an administrator can conclude the first, and
   with few choices on the list guess which.
 - By a member: whoever adds a letter of their own with a name in it reads on its page whether that name
-  is on the list. A summary that is missing would tell the same.
+  is on the list. A summary that is missing would tell the same. It goes faster without new letters:
+  put another person on a letter of your own and open "Wat ziet de AI?" each time, and it says whether a person
+  on the letter is on the list. A member can go through everybody in the workspace that way. So the list
+  is not secret from members who want to know; it is only not shown.
 
 **When "Gelezen zonder AI" is wrong.** The page of a letter says that a choice kept it home, unless
 the send log knows that its text left before. In two rare cases the log does not know, and the page

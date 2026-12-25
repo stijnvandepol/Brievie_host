@@ -88,6 +88,7 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   `apps.pipeline.exclusion_settings`, one audit row per change with the kind and never a name; no
   name in a log line or error either. `listAiExclusions` and `setAiExclusion` are for admins and
   session-only; a member learns only `exceptions` (`getAiChoices`). Off needs `confirmed`.
+  Every writer of a person's names calls `exclusion_settings.note_names` (an audit row without a name).
 - `exclusions.exclusion` is the one decision whether a letter may go. It returns `Kept`: `logged` for
   the send log (never which choice held) and `reason` for the letter only, which never goes to a log.
   It fails closed: a choice that cannot be read or judged raises, never lets the letter go.

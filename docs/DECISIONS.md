@@ -7502,12 +7502,25 @@ Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
   same numbers; that is no second measurement. A higher number needs new letters.
 - **A subject is found by words alone**: some count by themselves, some only beside another, and some
   phrases do not count (`SubjectWords`). General words of adverts and flyers ("huisarts", "apotheek",
-  "diagnose") count only beside another, so a two-line letter with just that word goes.
+  "diagnose") count only beside another, so a two-line letter with just that word goes. "Uw huisarts",
+  "je huisarts" and "jouw huisarts" count by themselves: those speak to the reader.
 - **A sender of three characters or fewer counts as typed or in capitals** ("ING", not "ing."). Not
   case-insensitive: "Ing." is a title.
 - **The choice follows the person, not the name.** A rename or cleared variants change what counts
-  without a question or an audit row, also by a member who may edit that person. A refusal would tell
-  members who is on the list.
+  without a question, also by a member who may edit that person, and so does a new namesake. A refusal
+  would tell members who is on the list. Administrators get an audit row instead,
+  `ai_exclusion_names_changed` with only a `reason` (`renamed`, `namesake`): a code of its own, as no choice
+  changed. `exclusion_settings.note_names` writes it, called by every writer of a person's names. It takes
+  no lock, so a choice made at the same moment as a namesake can miss its row. Archiving
+  gives none: archived persons count and are namesakes as before. Deleting a namesake gives none
+  either: the name then counts for more.
+- **A first name written out counts by its first letter** beside a shared surname ("Johannes de Vries" for
+  Jan), unless somebody known with that surname has it. Some namesakes' letters stay home. `initials.py`
+  is frozen after this: more misses ask for a coarser rule, not for another form.
+- **At most 4,000 places of surnames are read in a letter** (`initials._MAX_PLACES`); past that everybody
+  with a surname that still stands there counts.
+- **A name of two characters counts as stored or in capitals** ("HR", not "hr."), like a short sender; one
+  of one word in a script without capitals counts wherever it stands.
 - **Deleting a person removes the choice, with an audit row; archiving keeps it.** Lock order: the
   person, then `AISettings`.
 - **Fail closed.** A choice that cannot be read or judged fails the letter (`internal_error`); nothing
@@ -7524,7 +7537,8 @@ Supersedes: "the whole log is still theirs" (part A, above) and "the send log is
 
 ### Known limits
 
-- With a shared surname "(J.) de Vries", "DE VRIES (J.P.)" and "Hof, L. 't" are missed, and
+- With a shared surname "(J.) de Vries", "DE VRIES (J.P.)", "Naam de Vries Voorletters J.P." and "Hof, L.
+  't" are missed, and
   "e.a. de vries" in small letters for somebody with the initials E.A. A traffic fine counts as debt too, as the name of the
   collector holds "incassobureau".
 - "Gelezen zonder AI" can name a choice although the text left before: when the worker was killed during
