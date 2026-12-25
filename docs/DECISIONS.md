@@ -7376,8 +7376,10 @@ Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
 - **A missing field that was asked makes the answer unusable** (the summary, the actions, the
   invoice): "no actions" must be said, or the autopilot could confirm a letter whose deadline nobody
   saw. The lists of persons and labels may be missing, as before; but an answer without
-  `nieuwe_personen`, when persons were asked, is never confirmed by itself. What was not asked is
-  removed before the check, so it cannot spoil the answer.
+  `nieuwe_personen`, when persons were asked, is never confirmed by itself, nor is one without
+  `op_naam_van` when the request held a list of persons (without a list the field is not asked). An
+  empty list is an answer: "nobody". What was not asked is removed before the check, so it cannot
+  spoil the answer.
 - **The last look comes after masking, right before each request** (`steps._last_check`), and compares
   the whole snapshot the request was made from (`_Reading.still_holds`): the stored service with its
   sealed key, everything of `SendState`, the text, language, persons and labels, and under `strict`

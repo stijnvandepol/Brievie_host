@@ -56,8 +56,8 @@ Eén pagina "AI en privacy": kies wat de AI doet, wat er meegaat en zet de AI op
 - **Nog een controle vlak voor het versturen.** Verandert er iets terwijl Brievie een brief
   klaarmaakt, zoals een pauze, "Niet naar AI" of een strengere keuze? Dan geldt dat ook voor die
   brief.
-- **Brieven zelf bevestigen** gebeurt niet meer als de AI niet zegt of de brief voor een onbekende
-  persoon is. De brief wacht dan op jou.
+- **Brieven zelf bevestigen** gebeurt niet meer als de AI niet zegt voor wie de brief is, of niet
+  zegt of hij voor een onbekende persoon is. De brief wacht dan op jou.
 - **Sneller bij Streng.** Met veel afzenders en labels duurde het klaarmaken van een brief soms
   langer dan een minuut. Nu is dat meestal minder dan een seconde.
 - **`configure_ai`** zegt het als de AI op pauze staat.

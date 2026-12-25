@@ -309,8 +309,9 @@ confirm them by itself. That is automated processing without a person in between
   text goes to the service than without it. Switching AI off, changing the mode
   (external or local), or agreeing to another address switches both off. Confirming needs
   the AI's tasks, payment details and persons: switching one of them off switches confirming
-  off, and it stays off when they come back. An answer that does not say whether the letter is for
-  somebody Brievie does not know is never confirmed either; it stays as proposals. During a pause the autopilot does nothing. A
+  off, and it stays off when they come back. An answer that does not say who the letter is
+  for, or whether that is somebody Brievie does not know, is never confirmed either; it stays as
+  proposals. During a pause the autopilot does nothing. A
   server owner can forbid it for the whole server
   (`BRIEVIE_AI_AUTOPILOT_ALLOWED=false`, see SELFHOST).
 - **What the guard rails check.** A letter is confirmed only when the sender, the date

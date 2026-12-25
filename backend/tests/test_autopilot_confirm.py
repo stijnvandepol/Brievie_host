@@ -971,3 +971,50 @@ def test_an_answer_that_does_not_say_who_else_it_is_for_is_never_confirmed(
     assert (refusal in caplog.messages) is silent
     with workspace_context(ws_a.id, actor=SYSTEM):
         assert set(done.extractions.values_list("provider", flat=True)) == {"fake"}
+
+
+class _WithoutAddressees(Answering):
+    """An answer without the field `op_naam_van`."""
+
+    def extract(self, request: ExtractionRequest) -> str:
+        self.offered = len(request.persons)
+        body = json.loads(super().extract(request))
+        del body["op_naam_van"]
+        return json.dumps(body)
+
+
+@pytest.mark.parametrize(
+    ("listed", "silent", "confirmed"),
+    [
+        (True, True, False),
+        # An empty list says "nobody".
+        (True, False, True),
+        # Without a person to choose from the field was not asked.
+        (False, True, True),
+    ],
+)
+def test_an_answer_that_skips_the_addressee_is_never_confirmed(
+    ws_a: Workspace,
+    listed: bool,
+    silent: bool,
+    confirmed: bool,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    switch_on(ws_a)
+    if listed:
+        make_person(ws_a, "Jan de Vries")
+    document = new_document(ws_a)
+    provider = _WithoutAddressees() if silent else Answering()
+
+    with caplog.at_level(logging.INFO):
+        run(ws_a, document, provider)
+
+    if isinstance(provider, _WithoutAddressees):
+        assert provider.offered == (1 if listed else 0)
+    done = stored(ws_a, document)
+    assert done.confirmed_by_ai is confirmed
+    assert done.status == (Document.Status.DONE if confirmed else Document.Status.NEEDS_REVIEW)
+    refusal = f"Document {document.id} not confirmed by AI: its answer does not say who it is for"
+    assert (refusal in caplog.messages) is not confirmed
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert set(done.extractions.values_list("provider", flat=True)) == {"fake"}

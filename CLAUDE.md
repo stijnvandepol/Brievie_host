@@ -64,8 +64,8 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   raises `EXTERNAL_NOTICE_VERSION` (4), with a `*_FROM_NOTICE` constant for the new part, which
   stays back under an older agreement. Clearer wording that sends nothing more keeps the version.
 - An answer without the summary, the actions or the invoice that was asked is unusable, never
-  "none" (the person and label lists may be missing, but without `nieuwe_personen` the autopilot never
-  confirms); what was not asked is dropped before
+  "none" (the person and label lists may be missing, but without `nieuwe_personen`, or
+  without `op_naam_van` when the request listed persons, the autopilot never confirms); what was not asked is dropped before
   validation (`parse_answer`). A new task is off until an admin switches it on: no
   migration adds its code to `tasks`.
 - A pause comes before every other check (`provider_for`, `send_state`), and a failure of the

@@ -370,8 +370,9 @@ class _Answer:
 def _confirmable_payload(document_id: UUID, answer: _Answer | None) -> ExtractionPayload | None:
     """The AI's answer when it may be confirmed automatically, else None: the request asked for
     all of `CONFIRM_TASKS`, and the answer came back whole (none of its values held a code that
-    was never sent, and it says whether the letter is for somebody nobody knows: without that
-    field nobody can tell that there is no such person)."""
+    was never sent, and it says who the letter is for: whom of the list, when the request held
+    one, and whether somebody nobody knows. An empty list says "nobody"; without the field
+    nobody can tell)."""
     if answer is None:
         return None
     not_asked = [task for task in AI_TASKS if task in CONFIRM_TASKS - answer.request.tasks]
@@ -393,6 +394,12 @@ def _confirmable_payload(document_id: UUID, answer: _Answer | None) -> Extractio
         logger.info(
             "Document %s not confirmed by AI: its answer does not say who else it is for",
             document_id,
+        )
+        return None
+    # Only a request with a list asks for this field (`schema.json_schema`).
+    if answer.request.persons and "addressees" not in answer.payload.model_fields_set:
+        logger.info(
+            "Document %s not confirmed by AI: its answer does not say who it is for", document_id
         )
         return None
     return answer.payload
