@@ -2380,10 +2380,6 @@ msgstr "Deze brief noemt meer rekeningnummers. Kijk goed welk je gebruikt."
 msgid "Deze brief staat in de prullenbak."
 msgstr "Deze brief staat in de prullenbak."
 
-#: src/components/ai-letter-requests.tsx
-msgid "Deze brief staat niet in het verzendlogboek van de laatste 180 dagen. Brievie houdt dat logboek bij sinds versie 0.10.0."
-msgstr "Deze brief staat niet in het verzendlogboek van de laatste 180 dagen. Brievie houdt dat logboek bij sinds versie 0.10.0."
-
 #: src/components/ai-outgoing.tsx
 msgid "Deze brief staat op Niet naar AI. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg."
 msgstr "Deze brief staat op Niet naar AI. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg."
@@ -3575,6 +3571,10 @@ msgstr "In deze link zit geen uitnodiging. Open de link uit je bericht opnieuw."
 #: src/routes/backup.tsx
 msgid "In het compose-bestand (of de stack in Portainer of Synology) staat bij volumes al een regel voor de back-upmap, met een # ervoor. Haal het # weg, zet links de map op een andere schijf en start Brievie opnieuw. Brievie maakt de lege map dan zelf klaar:"
 msgstr "In het compose-bestand (of de stack in Portainer of Synology) staat bij volumes al een regel voor de back-upmap, met een # ervoor. Haal het # weg, zet links de map op een andere schijf en start Brievie opnieuw. Brievie maakt de lege map dan zelf klaar:"
+
+#: src/components/ai-letter-requests.tsx
+msgid "In het verzendlogboek van de laatste 180 dagen staat niet dat deze brief naar een AI is gestuurd. Brievie houdt dat logboek bij sinds versie 0.10.0."
+msgstr "In het verzendlogboek van de laatste 180 dagen staat niet dat deze brief naar een AI is gestuurd. Brievie houdt dat logboek bij sinds versie 0.10.0."
 
 #: src/routes/server-external-access.tsx
 msgid "In orde"

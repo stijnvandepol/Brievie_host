@@ -1,5 +1,5 @@
 /** What went to the AI, per letter: asked on open, in plain words, on the letter page. */
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { documentQuery } from "../api/queries";
@@ -29,7 +29,7 @@ const path = `/w/${workspace.id}/post/${documentSummary.id}`;
 const requestsUrl = `*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}/ai-requests`;
 const TITLE = "Wat is er van deze brief naar de AI gestuurd?";
 const NOT_IN_LOG =
-  "Deze brief staat niet in het verzendlogboek van de laatste 180 dagen. Brievie houdt dat logboek bij sinds versie 0.10.0.";
+  "In het verzendlogboek van de laatste 180 dagen staat niet dat deze brief naar een AI is gestuurd. Brievie houdt dat logboek bij sinds versie 0.10.0.";
 const PAUSED_READING = "Gelezen zonder AI: de AI stond op pauze.";
 
 /** 14:02 on the clock of whoever runs the test, whatever the time zone. */
@@ -155,7 +155,7 @@ describe("one request in words", () => {
 
 /** The letter page for a member; counts how often the list is asked. */
 function letterPage(answer: () => Response, letter: Document = documentDetail) {
-  const asked = { count: 0 };
+  const asked = { count: 0, unread: (): boolean | undefined => undefined };
   server.use(
     asRole("member"),
     ...loggedInHandlers(),
@@ -165,7 +165,9 @@ function letterPage(answer: () => Response, letter: Document = documentDetail) {
       return answer();
     }),
   );
-  renderApp(path);
+  const { queryClient } = renderApp(path);
+  asked.unread = () =>
+    queryClient.getQueryData(documentQuery(workspace.id, documentSummary.id).queryKey)?.unread;
   return asked;
 }
 
@@ -177,10 +179,13 @@ async function open() {
 
 describe("what went to the AI, on the letter page", () => {
   it("asks only when a member opens it, and lists every request", async () => {
-    const asked = letterPage(() =>
-      HttpResponse.json([request({ created_at: at(5), outcome: "failed" }), request()]),
+    const asked = letterPage(
+      () => HttpResponse.json([request({ created_at: at(5), outcome: "failed" }), request()]),
+      { ...documentDetail, unread: true },
     );
     await screen.findByText(TITLE);
+    // Opening the letter marks it read, and that asks an open list again: let it pass first.
+    await waitFor(() => expect(asked.unread()).toBe(false));
     expect(asked.count).toBe(0);
 
     const part = await open();

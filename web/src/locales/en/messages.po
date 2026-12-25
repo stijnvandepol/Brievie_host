@@ -2380,10 +2380,6 @@ msgstr "This letter names more than one account number. Check carefully which on
 msgid "Deze brief staat in de prullenbak."
 msgstr "This letter is in the trash."
 
-#: src/components/ai-letter-requests.tsx
-msgid "Deze brief staat niet in het verzendlogboek van de laatste 180 dagen. Brievie houdt dat logboek bij sinds versie 0.10.0."
-msgstr "This letter is not in the send log of the last 180 days. Brievie has kept that log since version 0.10.0."
-
 #: src/components/ai-outgoing.tsx
 msgid "Deze brief staat op Niet naar AI. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg."
 msgstr "This letter is set to Not sent to AI. Brievie sends it to no AI at all. Nothing leaves."
@@ -3575,6 +3571,10 @@ msgstr "This link has no invitation in it. Open the link from your message again
 #: src/routes/backup.tsx
 msgid "In het compose-bestand (of de stack in Portainer of Synology) staat bij volumes al een regel voor de back-upmap, met een # ervoor. Haal het # weg, zet links de map op een andere schijf en start Brievie opnieuw. Brievie maakt de lege map dan zelf klaar:"
 msgstr "The compose file (or the stack in Portainer or Synology) already has a line for the backup folder under volumes, with a # in front. Remove the #, put a folder on another disk on the left and start Brievie again. Brievie then prepares the empty folder itself:"
+
+#: src/components/ai-letter-requests.tsx
+msgid "In het verzendlogboek van de laatste 180 dagen staat niet dat deze brief naar een AI is gestuurd. Brievie houdt dat logboek bij sinds versie 0.10.0."
+msgstr "The send log of the last 180 days does not show that this letter was sent to an AI. Brievie has kept that log since version 0.10.0."
 
 #: src/routes/server-external-access.tsx
 msgid "In orde"

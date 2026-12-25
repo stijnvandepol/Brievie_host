@@ -156,7 +156,7 @@ export function AiLetterRequests({
       <ErrorAlert error={requests.error} />
       {rows && reading ? <p>{t`Deze brief wordt nog gelezen.`}</p> : null}
       {rows?.length === 0 && !reading ? (
-        <p>{t`Deze brief staat niet in het verzendlogboek van de laatste 180 dagen. Brievie houdt dat logboek bij sinds versie 0.10.0.`}</p>
+        <p>{t`In het verzendlogboek van de laatste 180 dagen staat niet dat deze brief naar een AI is gestuurd. Brievie houdt dat logboek bij sinds versie 0.10.0.`}</p>
       ) : null}
       {rows && rows.length > 0 ? (
         <ul className="sentence-list">
