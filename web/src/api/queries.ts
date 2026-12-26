@@ -484,6 +484,26 @@ export const aiChoicesQuery = (workspaceId: string) =>
     queryFn: () => fetchAiChoices(workspaceId),
   });
 
+export async function fetchAiExclusions(workspaceId: string) {
+  const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/exclusions", {
+    params: { path: { workspace_id: workspaceId } },
+  });
+  if (error !== undefined || !data) throw new ApiFailure(error);
+  return data;
+}
+
+/** What stands on "Nooit naar AI", by name: administrators only (403 for anybody else). Read it
+ * through `useExclusionList`, which keeps a cached list from anybody else. Without a connection
+ * the read fails instead of waiting: a waiting one would leave the cached list as if it is true.
+ * `networkMode` "always" turns the read on a new connection off, unless it is asked for. */
+export const aiExclusionsQuery = (workspaceId: string) =>
+  queryOptions({
+    networkMode: "always",
+    refetchOnReconnect: true,
+    queryKey: ["workspaces", workspaceId, "ai", "exclusions"],
+    queryFn: () => fetchAiExclusions(workspaceId),
+  });
+
 export async function fetchAiPrivacy(workspaceId: string) {
   const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/privacy", {
     params: { path: { workspace_id: workspaceId } },

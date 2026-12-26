@@ -4198,3 +4198,95 @@ tr.unread th,
   display: flex;
   gap: var(--s-s);
 }
+
+/* "Nooit naar AI": the rows, the names and the field that adds one. */
+.ai-exceptions {
+  display: grid;
+  gap: var(--s-l);
+}
+
+.ai-exceptions > p {
+  margin: 0;
+}
+
+.ai-exceptions > .button {
+  justify-self: start;
+}
+
+.ai-words {
+  margin-left: 48px;
+  font-size: var(--caption-size);
+  line-height: var(--caption-line);
+}
+
+.ai-words-open {
+  padding-block: var(--s-xs);
+  cursor: pointer;
+}
+
+.ai-words > p {
+  margin: 0 0 var(--s-s);
+  overflow-wrap: anywhere;
+}
+
+.ai-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-s);
+  max-width: 400px;
+}
+
+.ai-name > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ai-name > .button-text {
+  flex: none;
+}
+
+.name-adder {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s-s);
+}
+
+.name-adder-field {
+  flex: 0 1 320px;
+  min-width: 0;
+}
+
+.name-adder-box {
+  position: relative;
+  display: flex;
+}
+
+.name-adder-box > input {
+  flex: 1;
+  min-width: 0;
+  padding-right: calc(var(--control-height) + var(--s-xs));
+}
+
+.name-adder-open {
+  position: absolute;
+  inset: 0 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: var(--control-height);
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--neutral-fg3);
+  cursor: pointer;
+}
+
+/* One choice at a time, so no checkbox square in front. */
+.single-option {
+  overflow-wrap: anywhere;
+}
+
+.single-option::before {
+  display: none;
+}

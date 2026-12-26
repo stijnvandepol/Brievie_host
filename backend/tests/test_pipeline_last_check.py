@@ -18,7 +18,12 @@ from apps.pipeline.errors import PostponedError
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
-from tests.ai_privacy_support import choose_privacy, external_with_consent, own_network
+from tests.ai_privacy_support import (
+    choose_privacy,
+    external_with_consent,
+    keep_from_ai,
+    own_network,
+)
 from tests.documents_support import admin_of
 from tests.test_pipeline_exclusions import labelled, log, outcomes, private, read_by
 from tests.test_pipeline_steps import TODAY, FakeProvider, answer, make_document, state
@@ -127,6 +132,10 @@ def _label(_workspace: Workspace, document: Document) -> None:
     labelled(document, never_to_ai=True)
 
 
+def _choice(workspace: Workspace, _document: Document) -> None:
+    keep_from_ai(workspace, "sender", sender="Stroomlijn Energie")
+
+
 def _move(workspace: Workspace, *, key: str = "nep-andere") -> None:
     with workspace_context(workspace.id, actor=SYSTEM):
         settings_service.configure(
@@ -148,6 +157,7 @@ def _strict(workspace: Workspace) -> None:
         (_private, ["excluded_private"], ""),
         (_flag, ["excluded_flag"], ""),
         (_label, ["excluded_label"], ""),
+        (_choice, ["excluded_choice"], "sender"),
         (_pause, [], "paused"),
         (_off, [], ""),
     ],
@@ -468,7 +478,7 @@ def test_no_transaction_is_open_while_masking_again_or_asking(
 # --- "op pauze" is said only when the pause is the reason ----------------------------------
 
 
-@pytest.mark.parametrize("why", [_private, _flag, _label])
+@pytest.mark.parametrize("why", [_private, _flag, _label, _choice])
 def test_a_letter_that_would_not_go_anyway_does_not_say_paused(
     ws_a: Workspace, why: Change
 ) -> None:

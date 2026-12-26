@@ -200,7 +200,9 @@ def delete_person(request: HttpRequest, workspace_id: UUID, person_id: UUID) -> 
         "to a member of the workspace (`user_id`; administrators only), or unlink it "
         "(null). A linked person is unlinked only by its own member (409 `cannot_unlink` "
         "for anybody else); 409 `cannot_grant_self` for an admin linking themselves to a "
-        "person with private post; 409 `is_a_department`. A link by which somebody gains sight "
+        "person with private post; 409 `is_a_department`; 409 `member_person_never_to_ai` (told "
+        "to administrators only) when the member's own unused person, which would make way, "
+        'stands on "Nooit naar AI". A link by which somebody gains sight '
         "needs `confirmed` and the preview's token (409 `confirmation_required`, "
         "`preview_outdated`; see `previewVisibilityChange`)."
     ),

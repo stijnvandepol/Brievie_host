@@ -1008,6 +1008,14 @@ msgid "Privacy van AI gewijzigd"
 msgstr "AI privacy changed"
 
 #: apps/audit/codes.py
+msgid "Nooit naar AI gewijzigd"
+msgstr "Never sent to AI changed"
+
+#: apps/audit/codes.py
+msgid "Namen bij Nooit naar AI gewijzigd"
+msgstr "Names for Never sent to AI changed"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
@@ -1680,7 +1688,7 @@ msgstr "Something went wrong."
 msgid "Er ging iets mis op de server. Probeer het later opnieuw."
 msgstr "Something went wrong on the server. Try again later."
 
-#: apps/common/errors.py
+#: apps/common/errors.py apps/pipeline/exclusion_settings.py
 msgid "Dit lukte niet door een andere wijziging. Probeer het opnieuw."
 msgstr "This did not work because of another change. Try again."
 
@@ -2180,7 +2188,7 @@ msgstr "We can't find this suggestion."
 msgid "Een document staat op naam van hoogstens %(max)d personen."
 msgstr "A document is addressed to at most %(max)d persons."
 
-#: apps/documents/organise.py apps/intake/scan_api.py apps/people/accounts.py apps/people/post_grants.py apps/people/services.py apps/workspaces/invitations.py
+#: apps/documents/organise.py apps/intake/scan_api.py apps/people/accounts.py apps/people/post_grants.py apps/people/services.py apps/pipeline/exclusion_settings.py apps/workspaces/invitations.py
 msgid "We kunnen deze persoon niet vinden."
 msgstr "We can't find this person."
 
@@ -3454,6 +3462,10 @@ msgid "Dit lid hoort al bij een andere persoon."
 msgstr "This member already belongs to another person."
 
 #: apps/people/services.py
+msgid "De persoon die nu bij dit lid hoort, staat op \"Nooit naar AI\" en verdwijnt door het koppelen. Zet die eerst op \"Naar AI\" op de pagina \"AI en privacy\". Moet de post van dit lid thuisblijven? Zet dan de nieuwe persoon op \"Nooit naar AI\"."
+msgstr "The person this member has now is set to \"Never sent to AI\" and disappears when you link. First set that person to \"Sent to AI\" on the \"AI and privacy\" page. Should this member's post stay home? Then set the new person to \"Never sent to AI\"."
+
+#: apps/people/services.py
 msgid "Kies een persoon of een afdeling."
 msgstr "Choose a person or a department."
 
@@ -3571,6 +3583,23 @@ msgstr "This AI setting is not correct."
 #, python-format
 msgid "Vraag tussen 1 en %(max)d brieven tegelijk op."
 msgstr "Ask for between 1 and %(max)d letters at a time."
+
+#: apps/pipeline/exclusion_settings.py
+msgid "Nieuwe brieven die hierdoor thuisbleven, gaan dan weer naar de AI."
+msgstr "New letters that stayed home because of this will then go to the AI again."
+
+#: apps/pipeline/exclusion_settings.py
+msgid "Een afzender is 2 tot 200 tekens lang, met minstens twee letters of cijfers en zonder BSN."
+msgstr "A sender is 2 to 200 characters long, with at least two letters or digits and without a BSN."
+
+#: apps/pipeline/exclusion_settings.py
+msgid "Deze keuze voor de AI bestaat niet."
+msgstr "This choice for the AI does not exist."
+
+#: apps/pipeline/exclusion_settings.py
+#, python-format
+msgid "Er staan al %(max)d afzenders op \"Nooit naar AI\". Haal er eerst een af."
+msgstr "There are already %(max)d senders on \"Never sent to AI\". Take one off first."
 
 #: apps/pipeline/management/commands/configure_ai.py
 msgid "De AI op je eigen netwerk leest de tekst van elke brief. Er gaat niets naar een dienst buiten je netwerk."

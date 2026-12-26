@@ -8,6 +8,7 @@ import { aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { useAgreedSave } from "./ai-agreement";
 import { type AiChange, isPreset, type Preset, waitingKinds, withNames } from "./ai-choice";
+import { exceptionLine } from "./ai-exception-words";
 import { presetName } from "./ai-outgoing";
 import { cloudModelWarning, serviceLabel, whereOf } from "./ai-status-line";
 import { ChangedNote } from "./changed-note";
@@ -15,6 +16,7 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { Icon } from "./icons";
 import { ErrorAlert } from "./page";
 import { Badge, Loading, MessageBar } from "./ui";
+import { useExclusionList } from "./use-exclusion-list";
 
 type Status = components["schemas"]["AiStatusOut"];
 type Privacy = components["schemas"]["AiPrivacyOut"];
@@ -54,17 +56,18 @@ function pauseHint(status: Status): string {
     : t`Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. Die brieven kan de AI ook later niet meer lezen. Een brief die op dat moment gelezen wordt, kan nog weggaan.`;
 }
 
-/** What no stand holds back, and from when that counts. */
+/** What no stand holds back, and from when that counts; and what does hold it back. */
 function contentText(status: Status): string {
   const asleep = whereOf(status) === "asleep";
+  let reads = asleep
+    ? t`Na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat.`
+    : t`Bij Streng, Gemaskeerd en Volledig leest de AI-dienst waar een brief over gaat.`;
   if (status.paused) {
-    return asleep
-      ? t`Na de pauze en na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`
-      : t`Na de pauze leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`;
+    reads = asleep
+      ? t`Na de pauze en na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat.`
+      : t`Na de pauze leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat.`;
   }
-  return asleep
-    ? t`Na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`
-    : t`Bij Streng, Gemaskeerd en Volledig leest de AI-dienst waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`;
+  return `${reads} ${t`Gegevens over gezondheid, geld of schulden gaan dan mee, behalve bij brieven die je thuishoudt. Welke dat zijn, kies je bij "3. Welke brieven niet?".`}`;
 }
 
 /** What happens while nobody agreed to the service, and what to do about it. */
@@ -276,6 +279,7 @@ export function AiStand({
   const status = useQuery(aiStatusQuery(workspaceId));
   const privacy = useQuery(aiPrivacyQuery(workspaceId));
   const choices = useQuery(aiChoicesQuery(workspaceId));
+  const exclusions = useExclusionList(workspaceId, admin);
   const section = useRef<HTMLElement>(null);
   const pauseHintId = useId();
   const keysHintId = useId();
@@ -399,6 +403,14 @@ export function AiStand({
   // the first time: asked again after an error, the stand stays.
   if (where !== "off" && !(privacy.isFetched && choices.isFetched)) return <Loading />;
   const sentence = standSentence(data, privacy.data, choices.data);
+  // An administrator reads how many, so nothing while the list is still read. With AI off nothing
+  // goes to an AI at all, so there is no exception to name.
+  let exceptions = "";
+  if (where !== "off") {
+    exceptions = exclusions.isUnread
+      ? t`De uitzonderingen kunnen nu niet worden gelezen.`
+      : exceptionLine(exclusions.list, !admin && choices.data?.exceptions === true);
+  }
   const words = differs.map(difference).join(", ");
   const warns = !paused && (where === "asleep" || where === "cloud");
   const canPause = paused || canBePaused(data);
@@ -477,6 +489,8 @@ export function AiStand({
           </Button>
         ) : null}
       </div>
+      {/* Outside the live region: block 3 already says what was added there. */}
+      {exceptions ? <p className="ai-stand-note">{exceptions}</p> : null}
       {admin && canPause ? (
         <p id={pauseHintId} className="muted small ai-stand-note">
           {pauseHint(data)}

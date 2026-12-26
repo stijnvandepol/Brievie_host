@@ -31,6 +31,7 @@ WATCHED = [
     # grants the measured world holds.
     "backend/apps/tasks/assignment.py",
     "backend/apps/people/post_grants.py",
+    "backend/apps/pipeline/send_log.py",  # the log checks every row's letter
     "backend/apps/*/migrations/**",
     "backend/tests/perf/**",
     "backend/uv.lock",

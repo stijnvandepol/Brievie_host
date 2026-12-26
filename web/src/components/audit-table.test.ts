@@ -46,6 +46,33 @@ describe("audit table helpers", () => {
     expect(detail("false")).toBe(`${name}: uit`);
   });
 
+  it.each([
+    [{ kind: "subject", code: "health" }, "Onderwerp gezondheid"],
+    [{ kind: "subject", code: "justice" }, "Onderwerp politie en justitie"],
+    [{ kind: "source", code: "watch_folder" }, "Scanmap"],
+    [{ kind: "person" }, "Een persoon"],
+    [{ kind: "sender" }, "Een afzender"],
+  ])("says which kind of choice Nooit naar AI went on or off: %o", (values, name) => {
+    const detail = (on: string) => auditDetail("ai_exclusion_changed", { ...values, on });
+    expect(detail("true")).toBe(`${name}: nooit naar AI aan`);
+    expect(detail("false")).toBe(`${name}: nooit naar AI uit`);
+  });
+
+  it("says why the names on Nooit naar AI count differently, and never whose", () => {
+    const detail = (reason: string) => auditDetail("ai_exclusion_names_changed", { reason });
+    expect(detail("renamed")).toBe(
+      "Een persoon op de lijst heeft een andere naam of andere naamvarianten",
+    );
+    expect(detail("namesake")).toBe(
+      "Nieuwe of gewijzigde naam: iemand anders heeft een voornaam of achternaam van een persoon op de lijst",
+    );
+  });
+
+  it("adds nothing for a choice or a reason it has no words for", () => {
+    expect(auditDetail("ai_exclusion_changed", { kind: "later", on: "true" })).toBe("");
+    expect(auditDetail("ai_exclusion_names_changed", { reason: "later" })).toBe("");
+  });
+
   it("adds nothing for a setting it has no words for", () => {
     expect(auditDetail("workspace_setting_changed", { setting: "later", value: "true" })).toBe("");
   });

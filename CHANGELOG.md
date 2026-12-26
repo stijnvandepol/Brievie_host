@@ -7,7 +7,8 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
-Eén pagina "AI en privacy": kies wat de AI doet, wat er meegaat en zet de AI op pauze.
+Eén pagina "AI en privacy": kies wat de AI doet, wat er meegaat, welke brieven thuisblijven en zet
+de AI op pauze.
 
 **Voor je bijwerkt**
 
@@ -22,6 +23,10 @@ Eén pagina "AI en privacy": kies wat de AI doet, wat er meegaat en zet de AI op
 - Gebruik je AI op je eigen netwerk en staat "Namen van labels meesturen" uit? Tot nu toe gold dat
   daar niet. Nu wel: de AI stelt dan geen labels meer voor. Wil je dat wel, zet dan "Labels
   voorstellen" aan.
+- Ga je later terug naar een oudere versie of zet je een back-up terug? Dan krijg je ook de lijst
+  "Nooit naar AI" van die back-up terug. Keuzes van daarna zijn weg, en die brieven gaan dan weer naar
+  de AI. Een versie van vóór deze lijst kent haar niet: dan blijft er niets door thuis. Controleer de
+  lijst na het terugzetten.
 
 ### Toegevoegd
 
@@ -39,6 +44,23 @@ Eén pagina "AI en privacy": kies wat de AI doet, wat er meegaat en zet de AI op
 - **Labels bij Streng.** Een beheerder kan de namen van labels nu ook bij Streng laten meegaan, na
   akkoord. Standaard blijven ze thuis. Een label met een woord uit de naam van een persoon in je
   werkruimte, of met een straat uit de brief, gaat ook dan niet mee.
+- **Nooit naar AI, per persoon, afzender, onderwerp of scanmap.** Een beheerder kiest welke brieven
+  geen enkele AI leest, ook niet een AI op je eigen netwerk. Onderwerpen zijn gezondheid, schulden, en
+  politie of justitie. De lijst begint leeg: na het bijwerken verandert er niets tot je iets kiest. Een
+  keuze geldt voor nieuwe brieven. Wat al verstuurd is, haal je niet terug. Alleen beheerders zien wie
+  en wat er op de lijst staat. Op de brief zelf staat welk soort keuze hem thuishield. API:
+  `listAiExclusions` en `setAiExclusion`.
+  - Brievie zoekt naar woorden en mist soms een brief. In een proef met 72 verzonnen brieven vond het
+    15 van de 16 over gezondheid, 15 van de 16 over schulden en 12 van de 16 over politie of justitie.
+    Van 24 andere brieven, waarvan 16 expres lastig, bleven er 6 ten onrechte thuis. Dit werkt alleen
+    bij Nederlandse brieven.
+  - Hebben meer mensen in je werkruimte dezelfde achternaam? Dan telt die alleen met een voorletter of
+    voornaam erbij. Een brief aan "Familie de Vries" gaat dan dus wel naar de AI. Dat gebeurt ook als er
+    later iemand met dezelfde achternaam bij komt.
+  - Geef je een persoon een andere naam of haal je naamvarianten weg? Dan gaan brieven met alleen de
+    oude naam weer naar de AI. Laat de oude naam als naamvariant staan.
+  - Verandert er een naam waardoor een persoon op de lijst anders wordt herkend? Dan zien beheerders dat
+    in het logboek, zonder de naam.
 
 ### Gewijzigd
 
@@ -62,6 +84,14 @@ Eén pagina "AI en privacy": kies wat de AI doet, wat er meegaat en zet de AI op
   langer dan een minuut. Nu is dat meestal minder dan een seconde.
 - **`configure_ai`** zegt het als de AI op pauze staat.
 - **Verzendlogboek AI** zegt nu ook welke soorten gegevens leesbaar mee konden gaan.
+
+### Opgelost
+
+- **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Een beheerder kon
+  een label op "Nooit naar AI" zetten en een regel maken die het geeft bij een woord of afzender. In
+  het logboek stond dan welke brieven thuisbleven, ook brieven die de beheerder niet mag zien. Dit kon
+  in 0.10.0 en 0.10.1. Dat een brief niet verstuurd is, staat er nu alleen nog voor een beheerder die
+  de brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds.
 
 ## [0.10.1] - 2026-12-23
 

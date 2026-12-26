@@ -209,6 +209,11 @@ the request that creates the workspace and keep that name.
 | Alleen voor deze persoon | Only for this person | |
 | Niet naar AI (brief) | Not sent to AI | `Document.never_to_ai`: no AI service reads the letter, also not a local one. Only for a letter; a label's is "Nooit naar AI". Written with capitals, also in running text. |
 | Nooit naar AI (label) | Never sent to AI | `Label.never_to_ai`: a letter with the label is not sent to an AI service, once the label is on it (or a rule would give it before reading). |
+| Nooit naar AI (uitzondering) | Never sent to AI | `AIExclusion`: a person, sender, subject or the scan folder whose letters no AI service reads, also not a local one. A row is "Nooit", no row is "Naar AI". |
+| Uitzondering | Exception | One choice "Nooit naar AI" of the workspace (`listAiExclusions`, `setAiExclusion`; `exclusion` in code). A member reads only "Er zijn uitzonderingen" (There are exceptions; `exceptions` of `getAiChoices`). |
+| Onderwerp (uitzondering) | Subject | What a letter is about, by its words: gezondheid (`health`), schulden (`debt`), politie of justitie (`justice`) in `apps.pipeline.subjects`. Not the line "Betreft" and not a label. |
+| Scanmap (uitzondering) | Scan folder | The exception for every letter from the scan folder: kind `source`, code `watch_folder`. |
+| Keuze van de werkruimte (verzendlogboek) | Choice of the workspace | Outcome `excluded_choice`: an exception kept the letter home. The log never says which one; the letter says the kind (`Document.ai_kept_reason`). |
 | AI en privacy | AI and privacy | The page (it was called "AI"). Its blocks: "Waar" (Where), "1. Wat doet de AI?" (What does the AI do?), "2. Wat gaat mee?" (What goes along?), "3. Welke brieven niet?" (Which letters do not go?), "4. Wat is er verstuurd?" (What was sent?), "Dit staat altijd aan" (This is always on). |
 | Stand | State | Uit, Streng, Gemaskeerd or Volledig: the top of the page. Off is `mode` `off`, the others are `privacy_preset`. |
 | Aangepast | Customized | "Gemaskeerd, aangepast": something differs from the standard of the stand (`differs` of `getAiChoices`). Derived, never stored. |

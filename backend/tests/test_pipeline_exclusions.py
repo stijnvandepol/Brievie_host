@@ -235,12 +235,12 @@ def test_a_letter_made_private_after_the_reading_started_is_caught_before_the_re
     document = make_document(ws_a)
     provider = FakeProvider(answer())
     real = exclusions.exclusion
-    calls: list[AIRequestLog.Outcome | None] = []
+    calls: list[exclusions.Kept | None] = []
 
     def made_private_after_the_first_look(
-        current: Document, *, outside: bool
-    ) -> AIRequestLog.Outcome | None:
-        found = real(current, outside=outside)
+        current: Document, *, outside: bool, names: exclusions.NameReader
+    ) -> exclusions.Kept | None:
+        found = real(current, outside=outside, names=names)
         calls.append(found)
         if len(calls) == 1:
             private(document)
@@ -250,7 +250,7 @@ def test_a_letter_made_private_after_the_reading_started_is_caught_before_the_re
 
     run(ws_a, document, provider)
 
-    assert calls == [None, AIRequestLog.Outcome.EXCLUDED_PRIVATE]
+    assert calls == [None, exclusions.Kept(AIRequestLog.Outcome.EXCLUDED_PRIVATE)]
     assert provider.requests == []
     assert read_by(ws_a, document) == {plain_reading.PROVIDER}
     assert outcomes(ws_a) == ["excluded_private"]
@@ -265,10 +265,10 @@ def test_a_letter_no_longer_processing_before_the_request_is_not_sent(
     real = exclusions.exclusion
 
     def failed_after_the_first_look(
-        current: Document, *, outside: bool
-    ) -> AIRequestLog.Outcome | None:
+        current: Document, *, outside: bool, names: exclusions.NameReader
+    ) -> exclusions.Kept | None:
         Document.objects.filter(id=document.id).update(status=Document.Status.FAILED)
-        return real(current, outside=outside)
+        return real(current, outside=outside, names=names)
 
     monkeypatch.setattr("apps.pipeline.steps.exclusion", failed_after_the_first_look)
 
@@ -410,13 +410,13 @@ def test_ai_switched_off_before_the_request_sends_nothing(
     real = exclusions.exclusion
 
     def switched_off_after_the_first_look(
-        current: Document, *, outside: bool
-    ) -> AIRequestLog.Outcome | None:
+        current: Document, *, outside: bool, names: exclusions.NameReader
+    ) -> exclusions.Kept | None:
         with workspace_context(ws_a.id, actor=SYSTEM):
             settings_service.configure(
                 workspace_id=ws_a.id, mode="off", base_url="", model="", api_key=None
             )
-        return real(current, outside=outside)
+        return real(current, outside=outside, names=names)
 
     monkeypatch.setattr("apps.pipeline.steps.exclusion", switched_off_after_the_first_look)
 

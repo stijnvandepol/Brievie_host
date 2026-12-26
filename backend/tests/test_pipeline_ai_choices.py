@@ -571,7 +571,12 @@ def test_a_member_reads_the_choices_and_changes_nothing(ws_a: Workspace) -> None
     refused = _put(client, ws_a, {"summary": False})
 
     assert read.status_code == 200
-    assert read.json() == {**dict.fromkeys(SWITCHES, True), "paused": False, "differs": []}
+    assert read.json() == {
+        **dict.fromkeys(SWITCHES, True),
+        "paused": False,
+        "differs": [],
+        "exceptions": False,
+    }
     assert (refused.status_code, refused.json()["code"]) == (403, "forbidden")
     token = bearer_for(admin_of(ws_a))
     assert Client().get(_url(ws_a), headers=token).status_code == 401

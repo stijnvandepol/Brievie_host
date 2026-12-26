@@ -249,7 +249,7 @@ OLD_COUNTS: Final = {"names": 2, "addresses": 1, "bsn": 0}
         (Outcome.SENT, "masked", LocalProvider(), OLD_COUNTS, []),
         # Nothing known.
         (Outcome.SENT, "strict", Provider(), {}, []),
-        # A kept letter: for administrators only, and nothing went.
+        # A kept letter: only for an administrator who may read it, and nothing went.
         (Outcome.BLOCKED_BY_GUARD, "strict", Provider(), OLD_COUNTS, []),
         (Outcome.EXCLUDED_FLAG, "strict", Provider(), OLD_COUNTS, []),
     ],
@@ -262,6 +262,8 @@ def test_a_row_from_before_shared_says_which_categories_were_not_masked(
     shared: list[str],
 ) -> None:
     o = office()
+    # The administrator sees the letter too: else the log leaves out that it was kept.
+    o.state(e=True, d=True, a=False)
     letter = o.letters["finance_letter"]
     _row(letter, outcome, preset=preset, provider=provider, counts=counts)
 

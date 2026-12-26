@@ -96,7 +96,11 @@ describe("AI en privacy", () => {
     ["the own network", local],
     ["AI off", { mode: "off" }],
   ])("gives a member nothing to press or fill in with %s", async (_, status) => {
-    aiPageServer({ status, labels: [{ ...sales, name: "Zorg", never_to_ai: true }] });
+    aiPageServer({
+      status,
+      labels: [{ ...sales, name: "Zorg", never_to_ai: true }],
+      exclusions: { senders: ["Vattenfall"] },
+    });
     // What only administrators may ask is not asked.
     const asked: string[] = [];
     const refuse = ({ request }: { request: Request }) => {
@@ -107,6 +111,7 @@ describe("AI en privacy", () => {
       asRole("member"),
       http.get(`${aiBase}/request-log`, refuse),
       http.get(`${aiBase}/suppliers`, refuse),
+      http.get(`${aiBase}/exclusions`, refuse),
       http.post(`*${API}/workspaces/${workspace.id}/ai/*`, refuse),
     );
     renderApp(aiPath);

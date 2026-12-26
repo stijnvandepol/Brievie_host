@@ -935,7 +935,7 @@ export interface paths {
         };
         /**
          * Get Ai Choices
-         * @description What the AI does with a letter: `summary`, `actions` (tasks and deadlines), `payment`, `persons` (whose letter it is) and `labels` (whether it gets the label names to choose from), for an external service and on the own network. `differs`: codes of where the choices in force differ from the standard of the privacy preset. Any member, web session only: a bearer token answers 401 not_authenticated.
+         * @description What the AI does with a letter: `summary`, `actions` (tasks and deadlines), `payment`, `persons` (whose letter it is) and `labels` (whether it gets the label names to choose from), for an external service and on the own network. `differs`: codes of where the choices in force differ from the standard of the privacy preset. `exceptions`: whether some letters never go (`listAiExclusions`), never which. Any member, web session only: a bearer token answers 401 not_authenticated.
          */
         get: operations["getAiChoices"];
         /**
@@ -943,6 +943,30 @@ export interface paths {
          * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`; the agreement covers the whole stored choice, and `consent_fingerprint` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). Switching off never asks, nor does any switch while AI is off or on the own network. With `actions`, `payment` or `persons` off, `auto_confirm` of `updateAiAutopilot` goes off too, and stays off when they come back. Every change is in the audit log.
          */
         put: operations["updateAiChoices"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/ai/exclusions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ai Exclusions
+         * @description "Nooit naar AI": the persons, senders and subjects whose letters go to no AI service, also not on the own network, and whether letters from the scan folder do. Every subject comes with the words it is recognised by. `known_senders`: at most 200 senders to choose from, only of letters the caller may read. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden); a member learns from `getAiChoices` only that there are exceptions. Cache-Control: no-store.
+         */
+        get: operations["listAiExclusions"];
+        /**
+         * Set Ai Exclusion
+         * @description Put one person, sender, subject or the scan folder on "Nooit naar AI" (`never`) or take it off; answers the whole list. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Taking something off lets new letters go to the AI again: 409 `ai_exclusion_confirm_needed` without `confirmed`. Putting something on never asks, and what is so already changes nothing. 422 `ai_exclusion_invalid` for a `kind` or `code` that does not exist, a field that does not belong to the kind, or a sender that is too short or too long or holds a BSN; 404 `person_not_found`; 409 `ai_exclusions_full` past 200 senders. A sender with and without its legal form (N.V., B.V.) is one sender. Every change is in the audit log (`ai_exclusion_changed`), never which person or sender. Cache-Control: no-store.
+         */
+        put: operations["setAiExclusion"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1063,7 +1087,7 @@ export interface paths {
         };
         /**
          * List Ai Request Log
-         * @description The AI send log: one row per request to the service (a second try for the same letter is a row of its own), or per letter kept from it and why, with counts of what was masked; never text or names. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.
+         * @description The AI send log: one row per request to the service (a second try for the same letter is a row of its own), or per letter kept from it and why, with counts of what was masked; never text or names. A letter the caller may not read (or one that is in the trash or purged) has only its rows of requests that left (`sent`, `failed`), none that says it was kept from the service. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.
          */
         get: operations["listAiRequestLog"];
         put?: never;
@@ -2472,7 +2496,7 @@ export interface paths {
         get?: never;
         /**
          * Link Person To Member
-         * @description Web session only: a bearer token answers 401 not_authenticated. Link the person to a member of the workspace (`user_id`; administrators only), or unlink it (null). A linked person is unlinked only by its own member (409 `cannot_unlink` for anybody else); 409 `cannot_grant_self` for an admin linking themselves to a person with private post; 409 `is_a_department`. A link by which somebody gains sight needs `confirmed` and the preview's token (409 `confirmation_required`, `preview_outdated`; see `previewVisibilityChange`).
+         * @description Web session only: a bearer token answers 401 not_authenticated. Link the person to a member of the workspace (`user_id`; administrators only), or unlink it (null). A linked person is unlinked only by its own member (409 `cannot_unlink` for anybody else); 409 `cannot_grant_self` for an admin linking themselves to a person with private post; 409 `is_a_department`; 409 `member_person_never_to_ai` (told to administrators only) when the member's own unused person, which would make way, stands on "Nooit naar AI". A link by which somebody gains sight needs `confirmed` and the preview's token (409 `confirmation_required`, `preview_outdated`; see `previewVisibilityChange`).
          */
         put: operations["linkPersonToMember"];
         post?: never;
@@ -3296,6 +3320,11 @@ export interface components {
             actions: boolean;
             /** Differs */
             differs?: string[];
+            /**
+             * Exceptions
+             * @default false
+             */
+            exceptions: boolean;
             /** Labels */
             labels: boolean;
             /**
@@ -3309,6 +3338,75 @@ export interface components {
             persons: boolean;
             /** Summary */
             summary: boolean;
+        };
+        /**
+         * AiExclusionIn
+         * @description One choice: `kind` and exactly the field that belongs to it.
+         */
+        AiExclusionIn: {
+            /**
+             * Code
+             * @default
+             */
+            code: string;
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed: boolean;
+            /** Kind */
+            kind: string;
+            /** Never */
+            never: boolean;
+            /**
+             * Person Id
+             * Format: uuid
+             */
+            person_id?: string | null;
+            /**
+             * Sender
+             * @default
+             */
+            sender: string;
+        };
+        /** AiExclusionPersonOut */
+        AiExclusionPersonOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** AiExclusionSubjectOut */
+        AiExclusionSubjectOut: {
+            /** Code */
+            code: string;
+            /** Ignored */
+            ignored: string[];
+            /** Never */
+            never: boolean;
+            /** Together */
+            together: string[];
+            /** Words */
+            words: string[];
+        };
+        /**
+         * AiExclusionsOut
+         * @description What never goes to the AI ("Nooit naar AI").
+         */
+        AiExclusionsOut: {
+            /** Known Senders */
+            known_senders: string[];
+            /** Persons */
+            persons: components["schemas"]["AiExclusionPersonOut"][];
+            /** Scan Folder */
+            scan_folder: boolean;
+            /** Senders */
+            senders: string[];
+            /** Subjects */
+            subjects: components["schemas"]["AiExclusionSubjectOut"][];
         };
         /**
          * AiLetterRequestOut
@@ -11238,6 +11336,162 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiChoicesOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    listAiExclusions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiExclusionsOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    setAiExclusion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiExclusionIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiExclusionsOut"];
                 };
             };
             /** @description Bad Request */

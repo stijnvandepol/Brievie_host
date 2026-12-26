@@ -228,6 +228,11 @@
             "title": "Differs",
             "type": "array"
           },
+          "exceptions": {
+            "default": false,
+            "title": "Exceptions",
+            "type": "boolean"
+          },
           "labels": {
             "title": "Labels",
             "type": "boolean"
@@ -258,6 +263,155 @@
           "persons"
         ],
         "title": "AiChoicesOut",
+        "type": "object"
+      },
+      "AiExclusionIn": {
+        "description": "One choice: `kind` and exactly the field that belongs to it.",
+        "properties": {
+          "code": {
+            "default": "",
+            "title": "Code",
+            "type": "string"
+          },
+          "confirmed": {
+            "default": false,
+            "title": "Confirmed",
+            "type": "boolean"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "never": {
+            "title": "Never",
+            "type": "boolean"
+          },
+          "person_id": {
+            "format": "uuid",
+            "title": "Person Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sender": {
+            "default": "",
+            "title": "Sender",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "never"
+        ],
+        "title": "AiExclusionIn",
+        "type": "object"
+      },
+      "AiExclusionPersonOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AiExclusionPersonOut",
+        "type": "object"
+      },
+      "AiExclusionSubjectOut": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "ignored": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Ignored",
+            "type": "array"
+          },
+          "never": {
+            "title": "Never",
+            "type": "boolean"
+          },
+          "together": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Together",
+            "type": "array"
+          },
+          "words": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Words",
+            "type": "array"
+          }
+        },
+        "required": [
+          "code",
+          "never",
+          "words",
+          "together",
+          "ignored"
+        ],
+        "title": "AiExclusionSubjectOut",
+        "type": "object"
+      },
+      "AiExclusionsOut": {
+        "description": "What never goes to the AI (\"Nooit naar AI\").",
+        "properties": {
+          "known_senders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Known Senders",
+            "type": "array"
+          },
+          "persons": {
+            "items": {
+              "$ref": "#/components/schemas/AiExclusionPersonOut"
+            },
+            "title": "Persons",
+            "type": "array"
+          },
+          "scan_folder": {
+            "title": "Scan Folder",
+            "type": "boolean"
+          },
+          "senders": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Senders",
+            "type": "array"
+          },
+          "subjects": {
+            "items": {
+              "$ref": "#/components/schemas/AiExclusionSubjectOut"
+            },
+            "title": "Subjects",
+            "type": "array"
+          }
+        },
+        "required": [
+          "persons",
+          "senders",
+          "subjects",
+          "scan_folder",
+          "known_senders"
+        ],
+        "title": "AiExclusionsOut",
         "type": "object"
       },
       "AiLetterRequestOut": {
@@ -12337,7 +12491,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/ai/choices": {
       "get": {
-        "description": "What the AI does with a letter: `summary`, `actions` (tasks and deadlines), `payment`, `persons` (whose letter it is) and `labels` (whether it gets the label names to choose from), for an external service and on the own network. `differs`: codes of where the choices in force differ from the standard of the privacy preset. Any member, web session only: a bearer token answers 401 not_authenticated.",
+        "description": "What the AI does with a letter: `summary`, `actions` (tasks and deadlines), `payment`, `persons` (whose letter it is) and `labels` (whether it gets the label names to choose from), for an external service and on the own network. `differs`: codes of where the choices in force differ from the standard of the privacy preset. `exceptions`: whether some letters never go (`listAiExclusions`), never which. Any member, web session only: a bearer token answers 401 not_authenticated.",
         "operationId": "getAiChoices",
         "parameters": [
           {
@@ -12526,6 +12680,212 @@
           }
         ],
         "summary": "Update Ai Choices",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/exclusions": {
+      "get": {
+        "description": "\"Nooit naar AI\": the persons, senders and subjects whose letters go to no AI service, also not on the own network, and whether letters from the scan folder do. Every subject comes with the words it is recognised by. `known_senders`: at most 200 senders to choose from, only of letters the caller may read. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden); a member learns from `getAiChoices` only that there are exceptions. Cache-Control: no-store.",
+        "operationId": "listAiExclusions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiExclusionsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Ai Exclusions",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "description": "Put one person, sender, subject or the scan folder on \"Nooit naar AI\" (`never`) or take it off; answers the whole list. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Taking something off lets new letters go to the AI again: 409 `ai_exclusion_confirm_needed` without `confirmed`. Putting something on never asks, and what is so already changes nothing. 422 `ai_exclusion_invalid` for a `kind` or `code` that does not exist, a field that does not belong to the kind, or a sender that is too short or too long or holds a BSN; 404 `person_not_found`; 409 `ai_exclusions_full` past 200 senders. A sender with and without its legal form (N.V., B.V.) is one sender. Every change is in the audit log (`ai_exclusion_changed`), never which person or sender. Cache-Control: no-store.",
+        "operationId": "setAiExclusion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiExclusionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiExclusionsOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Set Ai Exclusion",
         "tags": [
           "ai"
         ]
@@ -13255,7 +13615,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/ai/request-log": {
       "get": {
-        "description": "The AI send log: one row per request to the service (a second try for the same letter is a row of its own), or per letter kept from it and why, with counts of what was masked; never text or names. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.",
+        "description": "The AI send log: one row per request to the service (a second try for the same letter is a row of its own), or per letter kept from it and why, with counts of what was masked; never text or names. A letter the caller may not read (or one that is in the trash or purged) has only its rows of requests that left (`sent`, `failed`), none that says it was kept from the service. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.",
         "operationId": "listAiRequestLog",
         "parameters": [
           {
@@ -21681,7 +22041,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/persons/{person_id}/member": {
       "put": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. Link the person to a member of the workspace (`user_id`; administrators only), or unlink it (null). A linked person is unlinked only by its own member (409 `cannot_unlink` for anybody else); 409 `cannot_grant_self` for an admin linking themselves to a person with private post; 409 `is_a_department`. A link by which somebody gains sight needs `confirmed` and the preview's token (409 `confirmation_required`, `preview_outdated`; see `previewVisibilityChange`).",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. Link the person to a member of the workspace (`user_id`; administrators only), or unlink it (null). A linked person is unlinked only by its own member (409 `cannot_unlink` for anybody else); 409 `cannot_grant_self` for an admin linking themselves to a person with private post; 409 `is_a_department`; 409 `member_person_never_to_ai` (told to administrators only) when the member's own unused person, which would make way, stands on \"Nooit naar AI\". A link by which somebody gains sight needs `confirmed` and the preview's token (409 `confirmation_required`, `preview_outdated`; see `previewVisibilityChange`).",
         "operationId": "linkPersonToMember",
         "parameters": [
           {

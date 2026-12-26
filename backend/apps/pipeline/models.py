@@ -1,10 +1,14 @@
+from collections.abc import Iterable
 from typing import ClassVar
 
 from django.conf import settings
 from django.db import models
+from django.db.models.base import ModelBase
 from django.utils.translation import gettext_lazy as _
 
 from apps.common.models import WorkspaceModel
+from apps.pipeline.masking.lists import without_legal_form
+from apps.pipeline.subjects import SUBJECTS
 
 # The categories of the `masked` and `strict` presets (`apps.pipeline.masking.Category`),
 # sorted. The BSN is no category: it is always masked.
@@ -98,6 +102,106 @@ class AISettings(WorkspaceModel):
         return f"AI {self.mode} for {self.workspace_id}"
 
 
+# The longest name of a sender, as typed and as folded.
+SENDER_MAX_LENGTH = 200
+
+
+class AIExclusion(WorkspaceModel):
+    """One choice "Nooit naar AI": the post of a person, a sender, a subject or the scan folder
+    goes to no AI service, also not on the own network (`apps.pipeline.exclusions`).
+
+    A row means "Nooit", no row means "Naar AI". Only administrators see who and what stands
+    here: nothing of a row belongs in a log line, an audit row or the send log.
+    """
+
+    class Kind(models.TextChoices):
+        PERSON = "person"
+        SENDER = "sender"
+        SUBJECT = "subject"
+        SOURCE = "source"
+
+    class Rule(models.TextChoices):
+        NEVER = "never"
+
+    # The one code of the kind `source` (as `Document.Source`).
+    WATCH_FOLDER: ClassVar[str] = "watch_folder"
+
+    kind = models.CharField(max_length=10, choices=Kind.choices)
+    # Exactly the field of its kind is filled. The choice goes when the person is deleted.
+    person = models.ForeignKey(
+        "people.Person", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
+    )
+    # As it was typed: a short name counts only so (`choice_rules.names_sender`).
+    sender = models.CharField(max_length=SENDER_MAX_LENGTH, blank=True, default="")
+    # `sender` folded and without its legal form, set by `save`: "Vattenfall" and "Vattenfall
+    # N.V." are one sender. For the constraint only.
+    sender_key = models.CharField(max_length=SENDER_MAX_LENGTH, blank=True, default="")
+    # A subject (`subjects.SUBJECTS`) or `watch_folder`.
+    code = models.CharField(max_length=20, blank=True, default="")
+    rule = models.CharField(max_length=10, choices=Rule.choices, default=Rule.NEVER)
+
+    same_workspace_fields = ("person",)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["workspace", "kind", "person", "sender_key", "code"],
+                nulls_distinct=False,
+                name="pipeline_aiexclusion_unique",
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="person", person__isnull=False, sender="", sender_key="", code="")
+                    | (
+                        models.Q(kind="sender", person__isnull=True, code="")
+                        & ~models.Q(sender="")
+                        & ~models.Q(sender_key="")
+                    )
+                    | models.Q(
+                        kind="subject",
+                        person__isnull=True,
+                        sender="",
+                        sender_key="",
+                        code__in=SUBJECTS,
+                    )
+                    | models.Q(
+                        kind="source",
+                        person__isnull=True,
+                        sender="",
+                        sender_key="",
+                        code="watch_folder",
+                    )
+                ),
+                name="pipeline_aiexclusion_one_target",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"AI exclusion by {self.kind} for {self.workspace_id}"
+
+    def save(
+        self,
+        *,
+        force_insert: bool | tuple[ModelBase, ...] = False,
+        force_update: bool = False,
+        using: str | None = None,
+        update_fields: Iterable[str] | None = None,
+    ) -> None:
+        self.sender_key = without_legal_form(self.sender)
+        # Folding can make a name longer ("ß" becomes "ss"). Never the name in the error.
+        if len(self.sender_key) > SENDER_MAX_LENGTH:
+            raise ValueError("A sender's name is too long.")
+        if update_fields is not None:
+            stored = set(update_fields)
+            update_fields = stored | {"sender_key"} if "sender" in stored else stored
+        super().save(
+            force_insert=force_insert,
+            force_update=force_update,
+            using=using,
+            update_fields=update_fields,
+        )
+
+
 class AIConsentEvent(WorkspaceModel):
     """One decision about a workspace's AI: who switched it on, changed it or switched it off.
 
@@ -170,6 +274,9 @@ class AIRequestLog(WorkspaceModel):
         EXCLUDED_FLAG = "excluded_flag"
         # Kept from the service: the letter has a label marked "nooit naar AI".
         EXCLUDED_LABEL = "excluded_label"
+        # Kept from the service: a choice of the workspace (`AIExclusion`). Never which one: the
+        # letter itself says that (`Document.ai_kept_reason`), to whoever may read it.
+        EXCLUDED_CHOICE = "excluded_choice"
         # Kept from the service: the last check found something that may not leave.
         BLOCKED_BY_GUARD = "blocked_by_guard"
         # The request was made but gave no usable answer: text may have left.

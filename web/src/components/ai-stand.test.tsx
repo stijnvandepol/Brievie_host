@@ -221,7 +221,7 @@ describe("the stand of each workspace", () => {
     renderApp(aiPath);
     expect(
       await screen.findByText(
-        `${start} Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`,
+        `${start} Gegevens over gezondheid, geld of schulden gaan dan mee, behalve bij brieven die je thuishoudt. Welke dat zijn, kies je bij "3. Welke brieven niet?".`,
       ),
     ).toBeVisible();
   });

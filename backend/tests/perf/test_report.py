@@ -3,6 +3,8 @@
 from tests.perf.report import (
     ACTORS,
     LISTS,
+    SEND_LOG_PAGES,
+    SEND_LOG_THRESHOLD,
     STATES,
     Measurement,
     Report,
@@ -19,6 +21,10 @@ def _report(seconds: float = 0.1, *, preview: float = 1.0, gin: bool | None = Tr
                 report.measurements.append(
                     Measurement(state, actor, name, "policy", 0.3, [seconds] * 5, "200 rows")
                 )
+    for page in SEND_LOG_PAGES:
+        report.send_log.append(
+            Measurement("own", "admin", page, "policy", 0.3, [SEND_LOG_THRESHOLD] * 5, "50 rows")
+        )
     return report
 
 
@@ -108,6 +114,26 @@ def test_a_slow_search_is_reported_but_does_not_fail() -> None:
 def test_a_slow_preview_fails() -> None:
     _, failures = render(_report(preview=2.5))
     assert failures == ["preview count: 2500 ms, 500 ms over"]
+
+
+def test_a_slow_page_of_the_send_log_fails_and_shows_its_plan() -> None:
+    report = _report()
+    slow = report.send_log[1]
+    slow.runs = [1.4] * 5
+    slow.dominant = "query 2 (1400 ms): Index Scan 1200 ms"
+    slow.plan = "Limit  (actual time=1400)"
+    text, failures = render(report)
+    assert failures == [
+        "send log, deep page: 1400 ms, 400 ms over; query 2 (1400 ms): Index Scan 1200 ms"
+    ]
+    assert "Limit  (actual time=1400)" in text
+    assert "AI send log, first page (own, admin): 50 rows; first 300 ms, median 1000 ms" in text
+
+
+def test_a_send_log_that_was_not_measured_fails() -> None:
+    report = _report()
+    report.send_log.pop(0)
+    assert render(report)[1] == ["send log, first page: not measured"]
 
 
 def test_the_gin_index_is_recorded_not_required() -> None:

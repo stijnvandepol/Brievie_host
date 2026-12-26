@@ -33,6 +33,8 @@ export function outcomeLabel(outcome: string, host = ""): string {
       return t`Niet verstuurd: Niet naar AI`;
     case "excluded_label":
       return t`Niet verstuurd: label Nooit naar AI`;
+    case "excluded_choice":
+      return t`Niet verstuurd: keuze van de werkruimte`;
     case "blocked_by_guard":
       return t`Niet verstuurd: de laatste controle vond persoonsgegevens`;
     default:
@@ -239,6 +241,11 @@ function SendLog({ workspaceId }: { workspaceId: string }) {
             {t`Meer laden`}
           </Button>
         </div>
+      ) : null}
+      {log.data ? (
+        <p className="muted">
+          {t`Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef.`}
+        </p>
       ) : null}
     </AiSection>
   );

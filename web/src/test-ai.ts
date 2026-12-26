@@ -15,7 +15,8 @@ import {
 /*
  * A server for the page "AI en privacy" that keeps its state and asks for a yes as the real one
  * does: a choice that needs one answers 409 `ai_privacy_ack_required`, and a yes counts only
- * with the fingerprint of the newest notice (409 `ai_consent_required`).
+ * with the fingerprint of the newest notice (409 `ai_consent_required`). Taking something off
+ * "Nooit naar AI" needs `confirmed` (409 `ai_exclusion_confirm_needed`).
  */
 
 type Schemas = components["schemas"];
@@ -67,16 +68,97 @@ const suppliers: Schemas["AiSupplierOut"][] = [
   },
 ];
 
+/** "Nooit naar AI" with nothing on it, and a few words per subject. */
+export const noExclusions: Schemas["AiExclusionsOut"] = {
+  persons: [],
+  senders: [],
+  subjects: [
+    {
+      code: "health",
+      never: false,
+      words: ["psychiat…", "ziekenhuis"],
+      together: ["behandeling"],
+      ignored: [],
+    },
+    {
+      code: "debt",
+      never: false,
+      words: ["deurwaarder"],
+      together: ["incasso"],
+      ignored: ["automatische incasso"],
+    },
+    { code: "justice", never: false, words: ["dagvaarding"], together: [], ignored: [] },
+  ],
+  scan_folder: false,
+  known_senders: [],
+};
+
+/** The list after one choice, or null for a choice that does not exist. A sender is tidied and
+ * keeps the spelling that is there, as on the server (legal forms left out). */
+function afterChoice(
+  list: Schemas["AiExclusionsOut"],
+  persons: Schemas["PersonOut"][],
+  body: Body,
+): Schemas["AiExclusionsOut"] | null {
+  const never = body.never === true;
+  switch (body.kind) {
+    case "subject":
+      if (!list.subjects.some(({ code }) => code === body.code)) return null;
+      return {
+        ...list,
+        subjects: list.subjects.map((item) =>
+          item.code === body.code ? { ...item, never } : item,
+        ),
+      };
+    case "source":
+      return body.code === "watch_folder" ? { ...list, scan_folder: never } : null;
+    case "person": {
+      const person = persons.find(({ id }) => id === body.person_id);
+      const others = list.persons.filter(({ id }) => id !== body.person_id);
+      if (!never) return { ...list, persons: others };
+      return person
+        ? { ...list, persons: [...others, { id: person.id, name: person.display_name }] }
+        : null;
+    }
+    case "sender": {
+      const sender = String(body.sender)
+        .replace(/\p{Cf}/gu, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (sender.length < 2) return null;
+      const same = (other: string) => other.toLowerCase() === sender.toLowerCase();
+      if (never && list.senders.some(same)) return list;
+      const others = list.senders.filter((other) => !same(other));
+      return { ...list, senders: never ? [...others, sender] : others };
+    }
+    default:
+      return null;
+  }
+}
+
+/** Whether anything stands on it. */
+function anyException(list: Schemas["AiExclusionsOut"]): boolean {
+  return (
+    list.scan_folder ||
+    list.persons.length + list.senders.length > 0 ||
+    list.subjects.some(({ never }) => never)
+  );
+}
+
 export function aiPageServer({
   status = external,
   privacy = {},
   choices = {},
   labels = [],
+  exclusions = {},
+  persons = [],
 }: {
   status?: Status;
   privacy?: Partial<Schemas["AiPrivacyOut"]>;
   choices?: Partial<Schemas["AiChoicesOut"]>;
   labels?: Schemas["LabelOut"][];
+  exclusions?: Partial<Schemas["AiExclusionsOut"]>;
+  persons?: Schemas["PersonOut"][];
 } = {}) {
   const state = {
     status: { ...status } as Status,
@@ -101,6 +183,7 @@ export function aiPageServer({
       persons: true,
       paused: status.paused === true,
       differs: [],
+      exceptions: anyException({ ...noExclusions, ...exclusions }),
       ...choices,
     } as Schemas["AiChoicesOut"],
     autopilot: {
@@ -110,6 +193,7 @@ export function aiPageServer({
       notice: "",
     } as Schemas["AiAutopilotOut"],
     labels,
+    exclusions: { ...noExclusions, ...exclusions } as Schemas["AiExclusionsOut"],
     /** Whether this change needs a yes; by default Volledig that is not in force. */
     asks: (body: Body): boolean => body.preset === "full" && state.privacy.in_force !== "full",
     /** Of the newest notice; change it for "somebody changed something meanwhile". */
@@ -158,6 +242,26 @@ export function aiPageServer({
     }),
     http.get(`${aiBase}/privacy`, () => HttpResponse.json(state.privacy)),
     http.get(`${aiBase}/choices`, () => HttpResponse.json(state.choices)),
+    http.get(`*${API}/workspaces/${workspace.id}/persons`, () => HttpResponse.json(persons)),
+    http.get(`${aiBase}/exclusions`, () => HttpResponse.json(state.exclusions)),
+    http.put(`${aiBase}/exclusions`, async ({ request }) => {
+      const body = (await request.json()) as Body;
+      state.puts.push({ to: "exclusions", body });
+      const next = afterChoice(state.exclusions, persons, body);
+      if (next === null) {
+        return HttpResponse.json(errorBody("ai_exclusion_invalid", "Deze keuze bestaat niet."), {
+          status: 422,
+        });
+      }
+      if (body.never !== true && body.confirmed !== true) {
+        return HttpResponse.json(errorBody("ai_exclusion_confirm_needed", "Bevestig dit eerst."), {
+          status: 409,
+        });
+      }
+      state.exclusions = next;
+      state.choices = { ...state.choices, exceptions: anyException(next) };
+      return HttpResponse.json(next);
+    }),
     // The form in "Waar": a yes for an internet service that has none.
     http.post(`${aiBase}/preview`, async ({ request }) => {
       const body = (await request.json()) as Body;

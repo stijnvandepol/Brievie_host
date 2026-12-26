@@ -25,6 +25,7 @@ addressees are not opened by any of them ("Blijft liggen"), the rest opened when
 confirmed; the workspace has "Blijft liggen" on.
 """
 
+import itertools
 import random
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -805,3 +806,45 @@ def _grants(
     with connection.cursor() as c:
         for table in ("accounts_user", "workspaces_membership", "people_postgrant"):
             c.execute(f'VACUUM (ANALYZE) "{table}"')
+
+
+# The AI send log (letters no AI reads, plan Task 7): rows in the 180 days it is kept. Of every
+# ten, eight say that a letter the reader may not see was kept home, one the same of a letter
+# they may see, and one that a letter they may not see was sent (which the log does show).
+SEND_LOG_ROWS: Final = 100_000
+SEND_LOG_DAYS: Final = 180
+SEND_LOG_SHOWN: Final = SEND_LOG_ROWS * 2 // 10
+
+
+def build_send_log(workspace_id: UUID, *, seen: Sequence[UUID], hidden: Sequence[UUID]) -> None:
+    """Write the log rows, as the system: committed, then vacuumed and analysed, as `build`.
+    `seen` and `hidden`: the letters the reader may and may not see, newest first; the newest
+    rows are about the newest letters. A list that is too short starts again (a letter can
+    have more than one row). Needs a connection outside any transaction."""
+    of_seen, of_hidden = itertools.cycle(seen), itertools.cycle(hidden)
+    rows = [
+        (next(of_seen), "excluded_choice")
+        if n % 10 == 1
+        else (next(of_hidden), "sent" if n % 10 == 0 else "excluded_choice")
+        for n in range(SEND_LOG_ROWS)
+    ]
+    with transaction.atomic(), connection.cursor() as c:
+        c.execute("SELECT set_config('brievie.workspace_id', %s, true)", [str(workspace_id)])
+        c.execute("SELECT set_config('brievie.actor', 'system', true)")
+        c.execute(
+            "INSERT INTO pipeline_airequestlog (id, created_at, updated_at, workspace_id,"
+            " document_id, host, model, preset, outcome, masked_counts, notice_version, shared)"
+            " SELECT gen_random_uuid(), moment, moment, %s, d, 'ai.example.test', 'model',"
+            " 'masked', o, CASE WHEN o = 'sent' THEN '{\"names\": 2}' ELSE '{}' END::jsonb, 4, '[]'"
+            " FROM (SELECT d, o, %s - n * make_interval(secs => %s) AS moment"
+            "       FROM unnest(%s::uuid[], %s::text[]) WITH ORDINALITY AS t(d, o, n)) r",
+            [
+                workspace_id,
+                datetime.now(UTC),
+                SEND_LOG_DAYS * 86400 / SEND_LOG_ROWS,
+                [letter for letter, _ in rows],
+                [outcome for _, outcome in rows],
+            ],
+        )
+    with connection.cursor() as c:
+        c.execute('VACUUM (ANALYZE) "pipeline_airequestlog"')

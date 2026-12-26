@@ -13,7 +13,7 @@ from apps.common.errors import ApiError
 from apps.common.net import valid_client_ip
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.common.throttling import CallerThrottle
-from apps.pipeline import preview, send_log, settings_service
+from apps.pipeline import exclusion_settings, preview, send_log, settings_service
 from apps.pipeline.choices import AI_TASKS
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.preview import RequestPreview
@@ -22,6 +22,8 @@ from apps.pipeline.schemas import (
     AiAutopilotOut,
     AiChoicesIn,
     AiChoicesOut,
+    AiExclusionIn,
+    AiExclusionsOut,
     AiLetterRequestOut,
     AiPauseIn,
     AiPrivacyChangePreviewIn,
@@ -54,6 +56,7 @@ router = Router(tags=["ai"])
 _AI = "/workspaces/{workspace_id}/ai"
 # The web interface or the app; the user is recorded beside it.
 API = "api"
+EXCLUSIONS_THROTTLE = CallerThrottle("ai_exclusions", "60/10m")
 
 
 @router.get(
@@ -330,7 +333,9 @@ def _invalid(error: AiSettingsError) -> ApiError:
     description=(
         "The AI send log: one row per request to the service (a second try for the same "
         "letter is a row of its own), or per letter kept from it and why, with counts of what "
-        "was masked; never text or names. Web session "
+        "was masked; never text or names. A letter the caller may not read (or one that is in "
+        "the trash or purged) has only its rows of requests that left (`sent`, `failed`), none "
+        "that says it was kept from the service. Web session "
         "only: a bearer token answers 401 not_authenticated. Administrators only (403 "
         f"forbidden). Newest first, at most `limit` rows (1 to {send_log.MAX_LIMIT}, default "
         f"{send_log.DEFAULT_LIMIT}; else 422 `validation_error`). Next page: pass the last "
@@ -347,7 +352,7 @@ def list_ai_request_log(
     before_id: UUID | None = None,
     limit: int = send_log.DEFAULT_LIMIT,
 ) -> list[AIRequestLog]:
-    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
     if not 1 <= limit <= send_log.MAX_LIMIT:
         raise ApiError(
             422,
@@ -356,7 +361,7 @@ def list_ai_request_log(
         )
     if before is not None and timezone.is_naive(before):
         before = before.replace(tzinfo=UTC)
-    return send_log.entries(workspace_id, before=before, before_id=before_id, limit=limit)
+    return send_log.entries(membership, before=before, before_id=before_id, limit=limit)
 
 
 def _privacy_out(workspace_id: UUID, *, admin: bool) -> AiPrivacyOut:
@@ -523,7 +528,7 @@ def _privacy_invalid(error: PrivacyError) -> ApiError:
     return ApiError(422, "ai_privacy_invalid", message)
 
 
-def _choices_out(found: Privacy) -> AiChoicesOut:
+def _choices_out(workspace_id: UUID, found: Privacy) -> AiChoicesOut:
     return AiChoicesOut(
         summary="summary" in found.tasks,
         actions="actions" in found.tasks,
@@ -532,6 +537,7 @@ def _choices_out(found: Privacy) -> AiChoicesOut:
         persons="persons" in found.tasks,
         paused=found.paused,
         differs=list(settings_service.deviations(found)),
+        exceptions=exclusion_settings.any_set(workspace_id),
     )
 
 
@@ -545,12 +551,13 @@ def _choices_out(found: Privacy) -> AiChoicesOut:
         "`payment`, `persons` (whose letter it is) and `labels` (whether it gets the label "
         "names to choose from), for an external service and on the own network. `differs`: "
         "codes of where the choices in force differ from the standard of the privacy preset. "
+        "`exceptions`: whether some letters never go (`listAiExclusions`), never which. "
         "Any member, web session only: a bearer token answers 401 not_authenticated."
     ),
 )
 def get_ai_choices(request: HttpRequest, workspace_id: UUID) -> AiChoicesOut:
     workspace_member(request, workspace_id)
-    return _choices_out(settings_service.privacy(workspace_id))
+    return _choices_out(workspace_id, settings_service.privacy(workspace_id))
 
 
 @router.put(
@@ -599,7 +606,7 @@ def update_ai_choices(
         raise _consent_required() from exc
     except PrivacyError as exc:
         raise _privacy_invalid(exc) from exc
-    return _choices_out(found)
+    return _choices_out(workspace_id, found)
 
 
 @router.put(
@@ -639,7 +646,79 @@ def pause_ai(request: HttpRequest, workspace_id: UUID, payload: AiPauseIn) -> Ai
         raise ApiError(
             409, "ai_pause_needs_ai", _("Zet eerst AI aan voor deze werkruimte.")
         ) from exc
-    return _choices_out(settings_service.privacy(workspace_id))
+    return _choices_out(workspace_id, settings_service.privacy(workspace_id))
+
+
+@router.get(
+    f"{_AI}/exclusions",
+    response={200: AiExclusionsOut, 403: ErrorOut, 404: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    operation_id="listAiExclusions",
+    description=(
+        '"Nooit naar AI": the persons, senders and subjects whose letters go to no AI service, '
+        "also not on the own network, and whether letters from the scan folder do. Every "
+        "subject comes with the words it is recognised by. `known_senders`: at most "
+        f"{exclusion_settings.MAX_KNOWN_SENDERS} senders to choose from, only of letters the "
+        "caller may read. Web session only: a bearer token answers 401 not_authenticated. "
+        "Administrators only (403 forbidden); a member learns from `getAiChoices` only that "
+        "there are exceptions. Cache-Control: no-store."
+    ),
+)
+def list_ai_exclusions(
+    request: HttpRequest, response: HttpResponse, workspace_id: UUID
+) -> exclusion_settings.Listed:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    response["Cache-Control"] = "no-store"
+    return exclusion_settings.listed(membership)
+
+
+@router.put(
+    f"{_AI}/exclusions",
+    response={
+        200: AiExclusionsOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=EXCLUSIONS_THROTTLE,
+    operation_id="setAiExclusion",
+    description=(
+        'Put one person, sender, subject or the scan folder on "Nooit naar AI" (`never`) or '
+        "take it off; answers the whole list. Web session only: a bearer token answers 401 "
+        "not_authenticated. Administrators only. Taking something off lets new letters go to "
+        "the AI again: 409 `ai_exclusion_confirm_needed` without `confirmed`. Putting "
+        "something on never asks, and what is so already changes nothing. 422 "
+        "`ai_exclusion_invalid` for a `kind` or `code` that does not exist, a field that does "
+        "not belong to the kind, or a sender that is too short or too long or holds a BSN; 404 "
+        "`person_not_found`; 409 `ai_exclusions_full` past "
+        f"{exclusion_settings.MAX_SENDERS} senders. A sender with and without its legal form "
+        "(N.V., B.V.) is one sender. Every change is in the audit log (`ai_exclusion_changed`), "
+        "never which person or sender. Cache-Control: no-store."
+    ),
+)
+def set_ai_exclusion(
+    request: HttpRequest, response: HttpResponse, workspace_id: UUID, payload: AiExclusionIn
+) -> exclusion_settings.Listed:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    response["Cache-Control"] = "no-store"
+    exclusion_settings.set_exclusion(
+        workspace_id=workspace_id,
+        target=exclusion_settings.Target(
+            kind=payload.kind,
+            person_id=payload.person_id,
+            sender=payload.sender,
+            code=payload.code,
+        ),
+        never=payload.never,
+        confirmed=payload.confirmed,
+        actor=Actor(
+            user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
+        ),
+    )
+    return exclusion_settings.listed(membership)
 
 
 def _preview_out(found: RequestPreview) -> AiRequestPreviewOut:

@@ -2,10 +2,12 @@ import type { QueryClient } from "@tanstack/react-query";
 import {
   aiAutopilotQuery,
   aiChoicesQuery,
+  aiExclusionsQuery,
   aiPrivacyQuery,
   aiStatusQuery,
   fetchAiAutopilot,
   fetchAiChoices,
+  fetchAiExclusions,
   fetchAiPrivacy,
   fetchAiStatus,
 } from "./queries";
@@ -55,4 +57,30 @@ export async function readAiAutopilot(queryClient: QueryClient, workspaceId: str
   const now = await fetchAiAutopilot(workspaceId);
   queryClient.setQueryData(queryKey, now);
   return now;
+}
+
+/** The list is no fact any more: a save got no answer. What was known stays in the cache for
+ * the rows that show the save; `useExclusionList` hides it from everything else. */
+export function doubtAiExclusions(queryClient: QueryClient, workspaceId: string, error: Error) {
+  const { queryKey } = aiExclusionsQuery(workspaceId);
+  queryClient.getQueryCache().find({ queryKey, exact: true })?.setState({ status: "error", error });
+}
+
+/** The list "Nooit naar AI" as the server has it now. When that fails the cached one goes too:
+ * nobody knows what stands on it. */
+export async function readAiExclusions(queryClient: QueryClient, workspaceId: string) {
+  const { queryKey } = aiExclusionsQuery(workspaceId);
+  await queryClient.cancelQueries({ queryKey, exact: true });
+  try {
+    const now = await fetchAiExclusions(workspaceId);
+    queryClient.setQueryData(queryKey, now);
+    return now;
+  } catch (reason) {
+    const error = reason instanceof Error ? reason : new Error("unreadable");
+    queryClient
+      .getQueryCache()
+      .find({ queryKey, exact: true })
+      ?.setState({ data: undefined, status: "error", error });
+    throw error;
+  }
 }

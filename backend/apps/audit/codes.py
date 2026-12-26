@@ -110,6 +110,15 @@ class AuditCode(models.TextChoices):
     )
     # The AI privacy preset or one of its categories changed (AI privacy, PR B2).
     AI_PRIVACY_CHANGED = "ai_privacy_changed", _("Privacy van AI gewijzigd")
+    # A person, sender, subject or the scan folder put on "Nooit naar AI" or taken off it (AI
+    # and privacy, part B): never which person or sender, neither by name nor by id.
+    AI_EXCLUSION_CHANGED = "ai_exclusion_changed", _("Nooit naar AI gewijzigd")
+    # The names changed by which a person on "Nooit naar AI" is found, not the choice itself:
+    # never whose, neither by name nor by id.
+    AI_EXCLUSION_NAMES_CHANGED = (
+        "ai_exclusion_names_changed",
+        _("Namen bij Nooit naar AI gewijzigd"),
+    )
 
 
 class ActorKind(models.TextChoices):
@@ -264,4 +273,10 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     # administrator agreed to the notice for `full`; or `category` (names, addresses,
     # contact, numbers) with `on`.
     AuditCode.AI_PRIVACY_CHANGED: frozenset({"preset", "notice_version", "category", "on"}),
+    # kind: person, sender, subject or source; code: which subject, or watch_folder (never set
+    # for a person or sender); on: whether it is now kept from the AI.
+    AuditCode.AI_EXCLUSION_CHANGED: frozenset({"kind", "code", "on"}),
+    # reason: renamed (the name or variants of a listed person changed) or namesake (somebody
+    # else now has a name of a listed person, so that name counts less).
+    AuditCode.AI_EXCLUSION_NAMES_CHANGED: frozenset({"reason"}),
 }

@@ -15,6 +15,10 @@ Per state x actor x list: one first run (reported as "first": a new plan for tha
 but shared buffers already hold the data of earlier lists; nothing here empties the
 server's or the machine's caches; it also warms them for this list) and nine timed runs
 (median, and p95 by nearest rank, which over nine runs is the slowest); "jit on" three.
+The AI send log (`send_log.entries`) is measured on the same letters with 100,000 rows of
+its own, for one administrator who does not see all post: the first and a deep page, against
+a limit of its own (`SEND_LOG_THRESHOLD`).
+
 Every query of one more run is explained with ANALYZE and BUFFERS: the text goes to the
 artifact directory, the node with the most time of its own is named in the report.
 `test_verdict` runs last and writes the report.
@@ -35,7 +39,7 @@ from typing import Final
 from uuid import UUID, uuid4
 
 import pytest
-from django.db import connection
+from django.db import connection, transaction
 from django.test.utils import CaptureQueriesContext
 from pytest_django import DjangoDbBlocker
 
@@ -44,6 +48,8 @@ from apps.documents import services as documents
 from apps.documents.models import Document
 from apps.labels import services as labels
 from apps.people import services as people
+from apps.pipeline import send_log
+from apps.pipeline.models import AIRequestLog
 from apps.tasks import assignment
 from apps.tasks import services as tasks
 from apps.tasks.models import Task
@@ -56,6 +62,8 @@ from tests.perf.report import (
     COMPARE_RUNS,
     LISTS,
     RUNS,
+    SEND_LOG_PAGES,
+    SEND_LOG_THRESHOLD,
     STATES,
     Measurement,
     Report,
@@ -475,6 +483,101 @@ def test_measure_preview_letter_count(perf_world: PerfWorld, perf_report: Report
     if changed != per_letter:
         perf_report.mismatches.append(f"preview: grouped {changed} != per letter {per_letter}")
     assert changed == per_letter
+
+
+@pytest.fixture(scope="module")
+def send_log_world(
+    request: pytest.FixtureRequest, perf_world: PerfWorld, django_db_blocker: DjangoDbBlocker
+) -> PerfWorld:
+    """The world with a full AI send log, for an administrator who does not see all post."""
+    started = time.perf_counter()
+    with django_db_blocker.unblock():
+        with transaction.atomic():
+            _set_state(perf_world, "own")
+            _enter(perf_world, perf_world.admin)
+            member = _admin(perf_world)
+            may_see = set(visibility.visible_documents(member).values_list("id", flat=True))
+            _enter(perf_world, "system")
+            letters = list(
+                Document.objects.filter(workspace_id=perf_world.workspace_id)
+                .order_by("-created_at", "id")
+                .values_list("id", flat=True)
+            )
+            transaction.set_rollback(True)  # the state is each test's own
+        data.build_send_log(
+            perf_world.workspace_id,
+            seen=[letter for letter in letters if letter in may_see],
+            hidden=[letter for letter in letters if letter not in may_see],
+        )
+    _say(
+        request.config,
+        f"send log built in {time.perf_counter() - started:.0f} s:"
+        f" the reader sees {len(may_see)} of {len(letters)} letters",
+    )
+    return perf_world
+
+
+def _admin(world: PerfWorld) -> Membership:
+    return Membership.objects.get(workspace_id=world.workspace_id, user_id=world.admin)
+
+
+def _plans(call: Callable[[], str]) -> str:
+    """The plan of every query of one more run."""
+    with CaptureQueriesContext(connection) as captured:
+        call()
+    return "\n\n".join(
+        f"{query['sql']}\n\n{_explain(query['sql'], analyze=True)[0]}"
+        for query in captured.captured_queries
+        if not _SAVEPOINT.match(query["sql"])
+    )
+
+
+def test_measure_send_log(
+    request: pytest.FixtureRequest, send_log_world: PerfWorld, perf_report: Report
+) -> None:
+    """The AI send log for an administrator who may not see 80 % of its rows: every row that
+    was not sent is checked against its letter before the page is cut."""
+    _set_state(send_log_world, "own")
+    _enter(send_log_world, send_log_world.admin)
+    assert _jit() == "off"
+    member = _admin(send_log_world)
+
+    # All they may see, once: the right rows, and where the deep page starts (halfway).
+    shown = send_log.entries(member, before=None, limit=data.SEND_LOG_ROWS)
+    assert len(shown) == data.SEND_LOG_SHOWN
+    halfway = shown[len(shown) // 2 - 1]
+    # As the API shows it, and gets it back: whole milliseconds.
+    moment = halfway.created_at
+    before = moment.replace(microsecond=moment.microsecond // 1000 * 1000)
+
+    def listed(rows: list[AIRequestLog]) -> str:
+        digest = hashlib.sha256(",".join(str(row.id) for row in rows).encode()).hexdigest()
+        return f"{len(rows)} rows #{digest[:12]}"
+
+    limit = send_log.DEFAULT_LIMIT
+    calls: dict[str, Callable[[], str]] = {
+        "first page": lambda: listed(send_log.entries(member, before=None, limit=limit)),
+        "deep page": lambda: listed(
+            send_log.entries(member, before=before, before_id=halfway.id, limit=limit)
+        ),
+    }
+    expected = {
+        "first page": listed(shown[:limit]),
+        "deep page": listed(shown[len(shown) // 2 :][:limit]),
+    }
+    for page in SEND_LOG_PAGES:
+        call = calls[page]
+        label = f"own-admin-send_log-{page.replace(' ', '_')}"
+        first, runs, result, node, explain_file = _measure(call, label)
+        assert result == expected[page]
+        measured = Measurement(
+            "own", "admin", page, "policy", first, runs, result, node, explain_file
+        )
+        # The limit is applied by `test_verdict`, which prints the plan.
+        if measured.median > SEND_LOG_THRESHOLD:
+            measured.plan = _plans(call)
+        perf_report.send_log.append(measured)
+        _say(request.config, f"{label}: median {measured.median * 1000:.0f} ms")
 
 
 def test_explain_member_filter_and_the_gin_index(
