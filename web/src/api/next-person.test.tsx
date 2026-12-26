@@ -123,6 +123,9 @@ async function maraReads(): Promise<Opened> {
   await screen.findAllByText(SECRET);
   act(() => app.history.push(letterPath));
   await screen.findByRole("heading", { level: 1, name: SECRET });
+  // Opening a letter marks it read and asks a few things again: let that finish.
+  await pause();
+  await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
   return app;
 }
 
