@@ -1,18 +1,12 @@
-import { I18nProvider } from "@lingui/react";
-import { QueryClientProvider } from "@tanstack/react-query";
-import { createMemoryHistory } from "@tanstack/react-router";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isDismissedPending, showDismissed } from "../duplicate-notice";
-import { i18n } from "../i18n";
-import { LocaleRouter } from "../locale-router";
 import { showLetterGone, takeLetterGone } from "../lost-letter";
-import { createAppRouter } from "../router";
 import { requestSearch } from "../search-term";
-import { trackApp } from "../test-apps";
 import {
   API,
+  comeBack,
   documentDetail,
   documentHandlers,
   documentSummary,
@@ -21,13 +15,13 @@ import {
   HttpResponse,
   http,
   loggedInHandlers,
+  renderRealApp,
   server,
   twoWorkspaces,
   user,
   workspace,
 } from "../test-utils";
 import { showUndo } from "../undo-trash";
-import { createQueryClient } from "./session-expiry";
 
 /*
  * Mara reads a private letter; then Bram signs in, in the same tab without a reload. Bram may
@@ -119,20 +113,7 @@ afterEach(() => {
   hold.open();
 });
 
-function open(path: string) {
-  const history = createMemoryHistory({ initialEntries: [path] });
-  const queryClient = createQueryClient(history);
-  const router = createAppRouter(queryClient, history);
-  trackApp({ router, queryClient });
-  render(
-    <I18nProvider i18n={i18n}>
-      <QueryClientProvider client={queryClient}>
-        <LocaleRouter router={router} />
-      </QueryClientProvider>
-    </I18nProvider>,
-  );
-  return { history, queryClient, u: userEvent.setup() };
-}
+const open = (path: string) => ({ ...renderRealApp(path), u: userEvent.setup() });
 
 type Opened = ReturnType<typeof open>;
 
@@ -144,9 +125,6 @@ async function maraReads(): Promise<Opened> {
   await screen.findByRole("heading", { level: 1, name: SECRET });
   return app;
 }
-
-/** The tab comes back to the front: the open page asks the server again. */
-const comeBack = () => act(() => void window.dispatchEvent(new Event("visibilitychange")));
 
 async function sessionExpires() {
   session = null;

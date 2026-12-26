@@ -7,6 +7,22 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+Een lek in de webinterface is gedicht. Gebruiken meer mensen dezelfde browser? Werk dan snel bij.
+
+### Opgelost
+
+- **De volgende persoon zag post van de vorige.** Verliep je sessie, of werd die ergens anders
+  beëindigd, terwijl Brievie openstond? En logde iemand anders binnen ongeveer vijf minuten in
+  hetzelfde tabblad in, zonder de pagina opnieuw te laden? Dan kwam die persoon op de brief die jij
+  open had en kon de tekst lezen, ook van een privébrief. In Mijn post en Taken stonden kort jouw
+  brieven en taken. Wie zelf op Uitloggen klikte, had hier geen last van. Nu vergeet Brievie alles
+  van de vorige persoon zodra het inlogscherm verschijnt, en nog een keer bij elke manier van
+  inloggen. Alleen jijzelf komt na het inloggen terug op de pagina die openstond.
+- **Ander account in een ander tabblad.** Logt iemand anders in een ander tabblad in, dan maakt
+  Brievie dit tabblad leeg zodra je er iets doet of ernaar terugkomt, en opent het de startpagina.
+- **Brief niet meer te zien.** Mag je een brief niet meer zien terwijl hij openstaat? Dan verdwijnt
+  hij van je scherm zodra de server dat zegt. Eerst stond er alleen een melding boven.
+
 ## [0.10.1] - 2026-12-23
 
 Zes verbeteringen voor privacy bij AI. Gebruik je een AI-dienst op internet? Werk dan snel bij.

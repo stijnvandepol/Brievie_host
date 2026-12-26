@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createRoute, useNavigate } from "@tanstack/react-router";
 import { ApiFailure, api } from "../api/client";
+import { forgetPerson } from "../api/person";
 import { mySessionsQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { ConfirmAction } from "../components/confirm-dialog";
@@ -34,8 +35,7 @@ function SessionRow({ session }: { session: Session }) {
       // This browser is signed out. Go to the sign-in page first, so nothing on this page
       // asks the server again; only then forget everything.
       await navigate({ to: "/login" });
-      await queryClient.cancelQueries();
-      queryClient.clear();
+      forgetPerson(queryClient);
       return;
     }
     await queryClient.invalidateQueries({ queryKey: mySessionsQuery.queryKey });

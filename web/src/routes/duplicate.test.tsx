@@ -1,9 +1,10 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { components } from "../api/schema";
 import {
   API,
+  comeBack,
   documentDetail,
   documentSummary,
   errorBody,
@@ -12,6 +13,7 @@ import {
   loggedInHandlers,
   personHandlers,
   renderApp,
+  renderRealApp,
   server,
   trashHandlers,
   workspace,
@@ -262,7 +264,7 @@ describe("mogelijk dubbel", () => {
 
   it("404 on letters that were on the page takes them away", async () => {
     server.use(...pairHandlers());
-    renderApp(path);
+    renderRealApp(path);
     expect(await screen.findByText("Lijkt op elkaar voor 94%")).toBeInTheDocument();
     server.use(
       http.get(`${base}/duplicates/${pairId}`, () =>
@@ -272,7 +274,7 @@ describe("mogelijk dubbel", () => {
         ),
       ),
     );
-    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    comeBack();
     expect(
       await screen.findByText("Deze dubbele brieven zijn er niet (meer)."),
     ).toBeInTheDocument();

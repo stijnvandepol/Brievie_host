@@ -1,9 +1,10 @@
 import { I18nProvider } from "@lingui/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { render } from "@testing-library/react";
+import { act, render } from "@testing-library/react";
 import { HttpResponse, http } from "msw";
 import type { components } from "./api/schema";
+import { createQueryClient } from "./api/session-expiry";
 import { i18n } from "./i18n";
 import { LocaleRouter } from "./locale-router";
 import { createAppRouter } from "./router";
@@ -150,6 +151,26 @@ export function renderApp(path: string) {
   );
   return { router, queryClient };
 }
+
+/** As `renderApp`, but with the app's own QueryClient: it ends an expired session, notices
+ * somebody else and drops what the server no longer shows. */
+export function renderRealApp(path: string) {
+  const history = createMemoryHistory({ initialEntries: [path] });
+  const queryClient = createQueryClient(history);
+  const router = createAppRouter(queryClient, history);
+  trackApp({ router, queryClient });
+  render(
+    <I18nProvider i18n={i18n}>
+      <QueryClientProvider client={queryClient}>
+        <LocaleRouter router={router} />
+      </QueryClientProvider>
+    </I18nProvider>,
+  );
+  return { history, queryClient, router };
+}
+
+/** The tab comes back to the front: the open page asks the server again. */
+export const comeBack = () => act(() => void window.dispatchEvent(new Event("visibilitychange")));
 
 export { HttpResponse, http, server };
 

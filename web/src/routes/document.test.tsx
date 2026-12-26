@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { addDays, amsterdamToday } from "../task-time";
@@ -7,6 +7,7 @@ import {
   annaPerson,
   asRole,
   belasting,
+  comeBack,
   documentDetail,
   documentHandlers,
   documentSummary,
@@ -17,6 +18,7 @@ import {
   loggedInHandlers,
   papa,
   renderApp,
+  renderRealApp,
   sales,
   server,
   trashedLetter,
@@ -1212,7 +1214,7 @@ describe("the letter's origin (intake)", () => {
 describe("a letter the server no longer shows to this person", () => {
   it("disappears from the page, with its sender and its actions", async () => {
     server.use(...loggedInHandlers(), ...documentHandlers());
-    renderApp(path);
+    renderRealApp(path);
     await screen.findByRole("heading", { level: 1, name: "Belastingdienst" });
     server.use(
       http.get(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}`, () =>
@@ -1221,13 +1223,22 @@ describe("a letter the server no longer shows to this person", () => {
         }),
       ),
     );
-    // The tab comes back to the front: the page asks again.
-    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    comeBack();
     expect(await screen.findByText("We kunnen dit document niet vinden.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Brief" })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("Belastingdienst");
     expect(document.title).not.toContain("Belastingdienst");
     expect(screen.queryByText("Tekst van de brief")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Markeer als/ })).not.toBeInTheDocument();
+
+    // Then the connection is lost: the letter does not come back.
+    server.use(
+      http.get(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}`, () =>
+        HttpResponse.error(),
+      ),
+    );
+    comeBack();
+    expect(await screen.findByText(/We kunnen de server niet bereiken/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Belastingdienst");
   });
 });

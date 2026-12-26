@@ -1,8 +1,9 @@
-import { act, screen, waitFor, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
   API,
+  comeBack,
   errorBody,
   HttpResponse,
   homeVisibility,
@@ -11,6 +12,7 @@ import {
   people,
   peopleHandlers,
   renderApp,
+  renderRealApp,
   server,
   workspace,
 } from "../test-utils";
@@ -355,7 +357,7 @@ describe("security review of PR #43", () => {
 
   it("takes the person away when the server no longer shows this workspace", async () => {
     server.use(...loggedInHandlers(), ...peopleHandlers());
-    renderApp(detail(bram.id));
+    renderRealApp(detail(bram.id));
     await screen.findByRole("heading", { level: 1, name: "Bram" });
     server.use(
       http.get(`${base}/people`, () =>
@@ -364,7 +366,7 @@ describe("security review of PR #43", () => {
         }),
       ),
     );
-    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    comeBack();
     expect(
       await screen.findByRole("heading", { level: 1, name: "Persoon niet gevonden" }),
     ).toBeInTheDocument();
