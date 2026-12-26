@@ -97,7 +97,8 @@ describe("login", () => {
     expect(router.state.location.pathname).toBe("/login");
   });
 
-  async function signIn(path: string) {
+  it("does not follow an address when it is not known whose it was (after a reload)", async () => {
+    // The same person goes back to the page: `api/next-person.test.tsx`.
     loggedOut();
     server.use(
       http.post(`*${API}/auth/login`, () => {
@@ -106,53 +107,11 @@ describe("login", () => {
       }),
     );
     const u = userEvent.setup();
-    const { router } = renderApp(path);
-    await u.type(await screen.findByRole("textbox", { name: /e-mailadres/i }), "anna@example.nl");
-    await u.type(screen.getByLabelText(/wachtwoord/i), "een-lang-wachtwoord");
-    await u.click(screen.getByRole("button", { name: /^inloggen$/i }));
-    return router;
-  }
-
-  it("goes back to the page the session ended on", async () => {
-    const router = await signIn(`/login?redirect=${encodeURIComponent("/account/wachtwoord")}`);
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Wachtwoord wijzigen" }),
-    ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/account/wachtwoord");
-  });
-
-  it.each(["//evil.com", "https://evil.com", "/\\evil"])(
-    "does not follow the redirect %s outside the app",
-    async (target) => {
-      const router = await signIn(`/login?redirect=${encodeURIComponent(target)}`);
-      expect(await screen.findByRole("heading", { name: "Mijn post" })).toBeInTheDocument();
-      expect(router.state.location.pathname).toBe(`/w/${workspace.id}/mijn-post`);
-      expect(router.state.location.href).not.toContain("evil");
-    },
-  );
-
-  it("goes back to the page also after the code step", async () => {
-    loggedOut();
-    server.use(
-      http.post(`*${API}/auth/login`, () =>
-        HttpResponse.json({ step: "code", expires_in_seconds: 300 }, { status: 202 }),
-      ),
-      http.post(`*${API}/auth/login/code`, () => {
-        server.use(twoWorkspaces(), ...loggedInHandlers(), ...documentHandlers());
-        return HttpResponse.json({ ...user, has_second_factor: true });
-      }),
-    );
-    const u = userEvent.setup();
     const { router } = renderApp(`/login?redirect=${encodeURIComponent("/account/wachtwoord")}`);
     await u.type(await screen.findByRole("textbox", { name: /e-mailadres/i }), "anna@example.nl");
     await u.type(screen.getByLabelText(/wachtwoord/i), "een-lang-wachtwoord");
     await u.click(screen.getByRole("button", { name: /^inloggen$/i }));
-    await u.type(await screen.findByRole("textbox", { name: "Code" }), "123456");
-    await u.click(screen.getByRole("button", { name: /^inloggen$/i }));
-
-    expect(
-      await screen.findByRole("heading", { level: 1, name: "Wachtwoord wijzigen" }),
-    ).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe("/account/wachtwoord");
+    expect(await screen.findByRole("heading", { name: "Mijn post" })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(`/w/${workspace.id}/mijn-post`);
   });
 });

@@ -2,8 +2,6 @@ import type { QueryClient } from "@tanstack/react-query";
 import { redirect } from "@tanstack/react-router";
 import { meQuery, setupStatusQuery } from "./api/queries";
 import { isLocale, setLocale } from "./i18n";
-import { resetSearch } from "./search-term";
-import { clearUndo } from "./undo-trash";
 
 // Route guards always ask the server (staleTime 0): the answers change when somebody
 // sets up, logs in or logs out.
@@ -18,12 +16,8 @@ export async function requireUser(queryClient: QueryClient, { setupPage = false 
   const status = await queryClient.fetchQuery({ ...setupStatusQuery, ...asked });
   if (status.needs_setup) throw redirect({ to: "/setup" });
   const user = await queryClient.fetchQuery({ ...meQuery, ...asked });
-  if (!user) {
-    // The session ended: whoever signs in next does not get the last search.
-    resetSearch();
-    clearUndo();
-    throw redirect({ to: "/login" });
-  }
+  // The session ended: the login screen forgets the person.
+  if (!user) throw redirect({ to: "/login" });
   // The account's own language choice wins over this browser's.
   if (isLocale(user.language)) setLocale(user.language);
   if (user.second_factor_setup_only && !setupPage) throw redirect({ to: "/account/beveiliging" });

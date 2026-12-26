@@ -92,6 +92,22 @@ de AI op pauze.
   het logboek stond dan welke brieven thuisbleven, ook brieven die de beheerder niet mag zien. Dit kon
   in 0.10.0 en 0.10.1. Dat een brief niet verstuurd is, staat er nu alleen nog voor een beheerder die
   de brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds.
+- **De volgende persoon zag post van de vorige.** Verliep je sessie, of werd die ergens anders
+  beëindigd, terwijl Brievie openstond? En logde iemand anders binnen ongeveer vijf minuten in
+  hetzelfde tabblad in, zonder de pagina opnieuw te laden? Dan kwam die persoon op de brief die jij
+  open had en kon de tekst lezen, ook van een privébrief. In Mijn post en Taken stonden kort jouw
+  brieven en taken. Wie zelf op Uitloggen klikte, had hier geen last van. Nu vergeet Brievie alles
+  van de vorige persoon zodra het inlogscherm verschijnt, en nog een keer bij elke manier van
+  inloggen. Alleen jijzelf komt na het inloggen terug op de pagina die openstond, zolang je het
+  inlogscherm niet opnieuw laadt.
+- **Ander account in een ander tabblad.** Logt iemand anders in een ander tabblad in, dan maakt
+  Brievie dit tabblad leeg zodra je naar een andere pagina gaat of het tabblad opnieuw
+  tevoorschijn haalt, en opent het de startpagina. Let op: staan er twee vensters naast elkaar,
+  dan blijft de brief van de vorige persoon in het andere venster staan tot dat moment.
+- **Uitnodiging of herstellink openhouden.** Een verlopen sessie stuurt je niet meer van die
+  pagina's naar het inlogscherm.
+- **Brief niet meer te zien.** Mag je een brief niet meer zien terwijl hij openstaat? Dan verdwijnt
+  hij van je scherm zodra de server dat zegt. Eerst stond er alleen een melding boven.
 
 ## [0.10.1] - 2026-12-23
 
