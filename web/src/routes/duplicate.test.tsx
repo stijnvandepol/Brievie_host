@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { components } from "../api/schema";
@@ -258,6 +258,26 @@ describe("mogelijk dubbel", () => {
       "href",
       `/w/${workspace.id}/inbox`,
     );
+  });
+
+  it("404 on letters that were on the page takes them away", async () => {
+    server.use(...pairHandlers());
+    renderApp(path);
+    expect(await screen.findByText("Lijkt op elkaar voor 94%")).toBeInTheDocument();
+    server.use(
+      http.get(`${base}/duplicates/${pairId}`, () =>
+        HttpResponse.json(
+          errorBody("duplicate_not_found", "We kunnen deze dubbele brieven niet vinden."),
+          { status: 404 },
+        ),
+      ),
+    );
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    expect(
+      await screen.findByText("Deze dubbele brieven zijn er niet (meer)."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Lijkt op elkaar voor 94%")).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Waterschap");
   });
 
   it("a viewer sees no choice", async () => {

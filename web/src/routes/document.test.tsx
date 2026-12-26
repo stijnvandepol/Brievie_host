@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { addDays, amsterdamToday } from "../task-time";
@@ -10,6 +10,7 @@ import {
   documentDetail,
   documentHandlers,
   documentSummary,
+  errorBody,
   gate,
   HttpResponse,
   http,
@@ -1205,5 +1206,28 @@ describe("the letter's origin (intake)", () => {
     await screen.findByRole("img", { name: "Pagina 1 van 3" });
     expect(screen.queryByRole("link", { name: "Origineel downloaden" })).not.toBeInTheDocument();
     expect(screen.queryByText("Binnengekomen via upload")).not.toBeInTheDocument();
+  });
+});
+
+describe("a letter the server no longer shows to this person", () => {
+  it("disappears from the page, with its sender and its actions", async () => {
+    server.use(...loggedInHandlers(), ...documentHandlers());
+    renderApp(path);
+    await screen.findByRole("heading", { level: 1, name: "Belastingdienst" });
+    server.use(
+      http.get(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}`, () =>
+        HttpResponse.json(errorBody("document_not_found", "We kunnen dit document niet vinden."), {
+          status: 404,
+        }),
+      ),
+    );
+    // The tab comes back to the front: the page asks again.
+    act(() => void window.dispatchEvent(new Event("visibilitychange")));
+    expect(await screen.findByText("We kunnen dit document niet vinden.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Brief" })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Belastingdienst");
+    expect(document.title).not.toContain("Belastingdienst");
+    expect(screen.queryByText("Tekst van de brief")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Markeer als/ })).not.toBeInTheDocument();
   });
 });
