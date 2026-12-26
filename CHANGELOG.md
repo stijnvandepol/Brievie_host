@@ -17,9 +17,14 @@ Een lek in de webinterface is gedicht. Gebruiken meer mensen dezelfde browser? W
   open had en kon de tekst lezen, ook van een privébrief. In Mijn post en Taken stonden kort jouw
   brieven en taken. Wie zelf op Uitloggen klikte, had hier geen last van. Nu vergeet Brievie alles
   van de vorige persoon zodra het inlogscherm verschijnt, en nog een keer bij elke manier van
-  inloggen. Alleen jijzelf komt na het inloggen terug op de pagina die openstond.
+  inloggen. Alleen jijzelf komt na het inloggen terug op de pagina die openstond, zolang je het
+  inlogscherm niet opnieuw laadt.
 - **Ander account in een ander tabblad.** Logt iemand anders in een ander tabblad in, dan maakt
-  Brievie dit tabblad leeg zodra je er iets doet of ernaar terugkomt, en opent het de startpagina.
+  Brievie dit tabblad leeg zodra je naar een andere pagina gaat of het tabblad opnieuw
+  tevoorschijn haalt, en opent het de startpagina. Let op: staan er twee vensters naast elkaar,
+  dan blijft de brief van de vorige persoon in het andere venster staan tot dat moment.
+- **Uitnodiging of herstellink openhouden.** Een verlopen sessie stuurt je niet meer van die
+  pagina's naar het inlogscherm.
 - **Brief niet meer te zien.** Mag je een brief niet meer zien terwijl hij openstaat? Dan verdwijnt
   hij van je scherm zodra de server dat zegt. Eerst stond er alleen een melding boven.
 

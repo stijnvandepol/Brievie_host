@@ -64,8 +64,9 @@ export function signedIn(queryClient: QueryClient, user: User): boolean {
 
 /**
  * The server answered who is signed in. Somebody else than before, without a sign-in in this
- * tab (they signed in in another one): empty the open page at once, forget the rest and go to
- * the start page.
+ * tab (they signed in in another one): forget what was loaded, also for the open page, and go
+ * to the start page. What a workspace page itself holds (a typed term, a dialog) goes with it:
+ * `WorkspaceOutlet` draws the page afresh for another person.
  */
 export function checkPerson(queryClient: QueryClient, history: RouterHistory): void {
   const user = queryClient.getQueryData(meQuery.queryKey);

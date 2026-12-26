@@ -11,7 +11,7 @@ export function isSessionEnded(error: unknown): boolean {
 }
 
 // Screens that are meant for somebody who is not signed in: nothing to go back to there.
-const OPEN_SCREENS = ["/login", "/setup", "/invitation", "/password-reset", "/pair-app"];
+const OPEN_SCREENS = ["/login", "/setup", "/uitnodiging", "/wachtwoord-herstellen"];
 
 function isOpenScreen(pathname: string): boolean {
   return OPEN_SCREENS.some((screen) => pathname === screen || pathname.startsWith(`${screen}/`));
