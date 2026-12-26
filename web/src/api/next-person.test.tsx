@@ -22,6 +22,7 @@ import {
   workspace,
 } from "../test-utils";
 import { showUndo } from "../undo-trash";
+import { ApiFailure } from "./client";
 
 /*
  * Mara reads a private letter; then Bram signs in, in the same tab without a reload. Bram may
@@ -327,6 +328,62 @@ describe("the next person in the same tab", () => {
     await pause();
     expect(seen()).toBe(false);
     expect(inMemory(app)).not.toContain(SECRET);
+  });
+});
+
+describe("what the person before left on the open page", () => {
+  it("is gone at once for who signed in in another tab, also a term that was only typed", async () => {
+    const app = open(`/w/${workspace.id}/mijn-post`);
+    await screen.findAllByText(SECRET);
+    const field = () => screen.getByRole("searchbox", { name: "Zoeken in je post" });
+    await app.u.type(field(), "scheiding");
+    expect(field()).toHaveValue("scheiding");
+
+    // The start page is held back: the page of the person before must be empty before it opens.
+    const start = gate();
+    let starting = false;
+    server.use(
+      http.get(`*${API}/setup`, async () => {
+        starting = true;
+        await start.opened;
+        return HttpResponse.json({ needs_setup: false });
+      }),
+    );
+    session = "bram";
+    comeBack();
+    try {
+      await waitFor(() => expect(field()).toHaveValue(""));
+      expect(document.body).not.toHaveTextContent(SECRET);
+      await waitFor(() => expect(starting).toBe(true));
+    } finally {
+      start.open();
+      hold.open();
+    }
+    // `/` leads back to this same page.
+    await pause();
+    expect(app.history.location.pathname).toBe(`/w/${workspace.id}/mijn-post`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Mijn post" })).toBeInTheDocument();
+    expect(field()).toHaveValue("");
+  });
+
+  it("does not throw somebody out of the invitation page with a late refusal", async () => {
+    session = null;
+    const app = open("/uitnodiging#invite-token");
+    const title = { level: 1, name: /Anna nodigt je uit/ };
+    await screen.findByRole("heading", title);
+    await act(async () => {
+      await app.queryClient
+        .fetchQuery({
+          queryKey: ["late"],
+          queryFn: () => {
+            throw new ApiFailure({ code: "not_authenticated", message: "Je bent niet ingelogd." });
+          },
+        })
+        .catch(() => undefined);
+    });
+    await pause();
+    expect(screen.getByRole("heading", title)).toBeInTheDocument();
+    expect(app.history.location.pathname).toBe("/uitnodiging");
   });
 });
 
