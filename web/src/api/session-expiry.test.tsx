@@ -1,31 +1,19 @@
-import { I18nProvider } from "@lingui/react";
-import { QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { i18n } from "../i18n";
-import { LocaleRouter } from "../locale-router";
-import { createAppRouter } from "../router";
-import { trackApp } from "../test-apps";
-import { API, errorBody, HttpResponse, http, loggedInHandlers, server, user } from "../test-utils";
+import {
+  API,
+  errorBody,
+  HttpResponse,
+  http,
+  loggedInHandlers,
+  renderRealApp,
+  server,
+  user,
+} from "../test-utils";
 import { ApiFailure } from "./client";
 import { createQueryClient } from "./session-expiry";
-
-function renderWithSessionHandler(path: string) {
-  const history = createMemoryHistory({ initialEntries: [path] });
-  const queryClient = createQueryClient(history);
-  const router = createAppRouter(queryClient, history);
-  trackApp({ router, queryClient });
-  render(
-    <I18nProvider i18n={i18n}>
-      <QueryClientProvider client={queryClient}>
-        <LocaleRouter router={router} />
-      </QueryClientProvider>
-    </I18nProvider>,
-  );
-  return { history, queryClient, router };
-}
 
 const ended = () =>
   HttpResponse.json(errorBody("not_authenticated", "Je bent niet ingelogd."), { status: 401 });
@@ -43,7 +31,7 @@ describe("a session that ends while a page is open", () => {
       }),
     );
     const u = userEvent.setup();
-    const { history } = renderWithSessionHandler("/account/wachtwoord");
+    const { history } = renderRealApp("/account/wachtwoord");
     await u.type(await screen.findByLabelText("Huidig wachtwoord"), "oud wachtwoord 1");
     await u.type(screen.getByLabelText("Nieuw wachtwoord"), "nieuw wachtwoord 22");
     await u.type(screen.getByLabelText("Herhaal nieuw wachtwoord"), "nieuw wachtwoord 22");
@@ -95,19 +83,22 @@ describe("a session that ends while a page is open", () => {
     expect(history.location.pathname).toBe("/account/wachtwoord");
   });
 
-  it("does not bounce a visitor who is already on the login screen", async () => {
-    const history = createMemoryHistory({ initialEntries: ["/login"] });
-    const queryClient = createQueryClient(history);
+  it.each(["/login", "/setup", "/uitnodiging", "/wachtwoord-herstellen"])(
+    "leaves a visitor on %s, which needs no sign-in",
+    async (path) => {
+      const history = createMemoryHistory({ initialEntries: [path] });
+      const queryClient = createQueryClient(history);
 
-    await queryClient
-      .fetchQuery({
-        queryKey: ["any"],
-        queryFn: () => {
-          throw new ApiFailure({ code: "not_authenticated", message: "Je bent niet ingelogd." });
-        },
-      })
-      .catch(() => undefined);
+      await queryClient
+        .fetchQuery({
+          queryKey: ["any"],
+          queryFn: () => {
+            throw new ApiFailure({ code: "not_authenticated", message: "Je bent niet ingelogd." });
+          },
+        })
+        .catch(() => undefined);
 
-    expect(history.location.href).toBe("/login");
-  });
+      expect(history.location.href).toBe(path);
+    },
+  );
 });

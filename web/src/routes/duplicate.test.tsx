@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { components } from "../api/schema";
 import {
   API,
+  comeBack,
   documentDetail,
   documentSummary,
   errorBody,
@@ -12,6 +13,7 @@ import {
   loggedInHandlers,
   personHandlers,
   renderApp,
+  renderRealApp,
   server,
   trashHandlers,
   workspace,
@@ -258,6 +260,26 @@ describe("mogelijk dubbel", () => {
       "href",
       `/w/${workspace.id}/inbox`,
     );
+  });
+
+  it("404 on letters that were on the page takes them away", async () => {
+    server.use(...pairHandlers());
+    renderRealApp(path);
+    expect(await screen.findByText("Lijkt op elkaar voor 94%")).toBeInTheDocument();
+    server.use(
+      http.get(`${base}/duplicates/${pairId}`, () =>
+        HttpResponse.json(
+          errorBody("duplicate_not_found", "We kunnen deze dubbele brieven niet vinden."),
+          { status: 404 },
+        ),
+      ),
+    );
+    comeBack();
+    expect(
+      await screen.findByText("Deze dubbele brieven zijn er niet (meer)."),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Lijkt op elkaar voor 94%")).not.toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Waterschap");
   });
 
   it("a viewer sees no choice", async () => {
