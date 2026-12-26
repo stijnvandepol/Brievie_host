@@ -1,0 +1,429 @@
+import { act, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { isDismissedPending, showDismissed } from "../duplicate-notice";
+import { showLetterGone, takeLetterGone } from "../lost-letter";
+import { requestSearch } from "../search-term";
+import {
+  API,
+  comeBack,
+  documentDetail,
+  documentHandlers,
+  documentSummary,
+  errorBody,
+  gate,
+  HttpResponse,
+  http,
+  loggedInHandlers,
+  renderRealApp,
+  server,
+  twoWorkspaces,
+  user,
+  workspace,
+} from "../test-utils";
+import { showUndo } from "../undo-trash";
+import { ApiFailure } from "./client";
+
+/*
+ * Mara reads a private letter; then Bram signs in, in the same tab without a reload. Bram may
+ * not see that letter: the server answers 404. Bram's own answers are held back, so anything
+ * of Mara's that is still in memory would be on the screen meanwhile.
+ */
+
+const SECRET = "Zqnotaris Advocaten";
+const mara = { ...user, id: "a1111111-1111-4111-8111-111111111111", name: "Mara" };
+const bram = { ...user, id: "b2222222-2222-4222-8222-222222222222", name: "Bram" };
+const base = `*${API}/workspaces/${workspace.id}`;
+const letterPath = `/w/${workspace.id}/post/${documentSummary.id}`;
+const NOT_FOUND = "We kunnen dit document niet vinden.";
+
+/** Whose session cookie the browser has now. */
+let session: "mara" | "bram" | null = "mara";
+let needsSetup = false;
+let letterRequests = 0;
+let letterRefusals = 0;
+let hold = gate();
+
+const ended = () =>
+  HttpResponse.json(errorBody("not_authenticated", "Je bent niet ingelogd."), { status: 401 });
+
+beforeEach(() => {
+  session = "mara";
+  needsSetup = false;
+  letterRequests = 0;
+  letterRefusals = 0;
+  hold = gate();
+  const signsIn = (answer: object) => () => {
+    session = "bram";
+    needsSetup = false;
+    return HttpResponse.json(answer);
+  };
+  server.use(
+    // Without a session only the open endpoints answer; with one, the handlers below do.
+    http.all(`*${API}/*`, ({ request }) => {
+      if (session !== null || /\/api\/v1\/(auth|setup|invitations)\b/.test(request.url)) return;
+      if (request.url.endsWith(`/documents/${documentSummary.id}`)) letterRefusals += 1;
+      return ended();
+    }),
+    http.get(`*${API}/setup`, () => HttpResponse.json({ needs_setup: needsSetup })),
+    http.get(`*${API}/me`, () => HttpResponse.json(session === "bram" ? bram : mara)),
+    http.get(`${base}/documents/${documentSummary.id}`, async () => {
+      letterRequests += 1;
+      if (session !== "bram")
+        return HttpResponse.json({ ...documentDetail, sender: SECRET, visibility: "restricted" });
+      await hold.opened;
+      return HttpResponse.json(errorBody("document_not_found", NOT_FOUND), { status: 404 });
+    }),
+    http.get(`${base}/documents`, async () => {
+      if (session !== "bram") return HttpResponse.json([{ ...documentSummary, sender: SECRET }]);
+      await hold.opened;
+      return HttpResponse.json([]);
+    }),
+    http.post(`*${API}/auth/password-reset`, signsIn(bram)),
+    http.post(`*${API}/setup`, signsIn({ user: bram, workspace })),
+    http.post(`*${API}/invitations/lookup`, () =>
+      HttpResponse.json({
+        workspace_name: workspace.name,
+        invited_by: "Anna",
+        role: "member",
+        email_fixed: false,
+        person_name: "",
+        ai: {
+          mode: "off",
+          has_api_key: false,
+          auto_confirm: false,
+          auto_organise: false,
+          autopilot_allowed: true,
+          cloud_model: false,
+        },
+      }),
+    ),
+    http.post(`*${API}/invitations/accept`, signsIn({ user: bram, workspace })),
+    http.post(`*${API}/devices/pairing-codes`, () =>
+      HttpResponse.json(errorBody("pairing_unavailable", "Nu niet."), { status: 409 }),
+    ),
+    twoWorkspaces(),
+    ...loggedInHandlers(),
+    ...documentHandlers(),
+  );
+});
+
+afterEach(() => {
+  // The notes are module state: read them away, whatever a test left.
+  takeLetterGone(workspace.id);
+  hold.open();
+});
+
+const open = (path: string) => ({ ...renderRealApp(path), u: userEvent.setup() });
+
+type Opened = ReturnType<typeof open>;
+
+/** Mara's list and then Mara's letter, both loaded. */
+async function maraReads(): Promise<Opened> {
+  const app = open(`/w/${workspace.id}/mijn-post`);
+  await screen.findAllByText(SECRET);
+  act(() => app.history.push(letterPath));
+  await screen.findByRole("heading", { level: 1, name: SECRET });
+  // Opening a letter marks it read and asks a few things again: let that finish.
+  await pause();
+  await waitFor(() => expect(app.queryClient.isFetching()).toBe(0));
+  return app;
+}
+
+async function sessionExpires() {
+  session = null;
+  comeBack();
+  await screen.findByRole("heading", { level: 1, name: "Inloggen" });
+}
+
+/** Whether Mara's letter was on the page or in the tab's title at any moment since the call. */
+function watchSecret() {
+  let seen = false;
+  const look = () => {
+    seen ||= `${document.title} ${document.body.textContent}`.includes(SECRET);
+  };
+  look();
+  const observer = new MutationObserver(look);
+  observer.observe(document.documentElement, {
+    childList: true,
+    subtree: true,
+    characterData: true,
+  });
+  return () => {
+    look();
+    return seen;
+  };
+}
+
+const pause = () => act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+
+const inMemory = ({ queryClient }: Opened) =>
+  JSON.stringify(
+    queryClient
+      .getQueryCache()
+      .getAll()
+      .map((query) => query.state.data ?? null),
+  );
+
+async function signIn({ u }: Opened, who: "mara" | "bram", { code = false } = {}) {
+  const account = who === "mara" ? mara : bram;
+  const done = () => {
+    session = who;
+    return HttpResponse.json(account);
+  };
+  server.use(
+    http.post(`*${API}/auth/login`, () =>
+      code ? HttpResponse.json({ step: "code", expires_in_seconds: 300 }, { status: 202 }) : done(),
+    ),
+    http.post(`*${API}/auth/login/code`, done),
+  );
+  await u.type(await screen.findByRole("textbox", { name: /e-mailadres/i }), "wie@example.nl");
+  await u.type(screen.getByLabelText(/wachtwoord/i), "een-lang-wachtwoord");
+  await u.click(screen.getByRole("button", { name: /^inloggen$/i }));
+  if (!code) return;
+  await u.type(await screen.findByRole("textbox", { name: "Code" }), "123456");
+  await u.click(screen.getByRole("button", { name: /^inloggen$/i }));
+}
+
+async function resetPassword({ u, history }: Opened) {
+  act(() => history.push("/wachtwoord-herstellen#reset-token"));
+  await u.type(await screen.findByLabelText("Nieuw wachtwoord"), "nieuw wachtwoord 22");
+  await u.type(screen.getByLabelText("Herhaal nieuw wachtwoord"), "nieuw wachtwoord 22");
+  await u.click(screen.getByRole("button", { name: "Wachtwoord opslaan" }));
+  await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+}
+
+async function acceptInvitation({ u, history }: Opened) {
+  act(() => history.push("/uitnodiging#invite-token"));
+  await u.type(await screen.findByRole("textbox", { name: "Naam" }), "Bram");
+  await u.type(screen.getByRole("textbox", { name: "E-mailadres" }), "bram@example.nl");
+  await u.type(screen.getByLabelText("Wachtwoord"), "een lang wachtwoord 1");
+  await u.click(screen.getByRole("button", { name: "Account maken en meedoen" }));
+  await screen.findByRole("heading", { level: 1, name: "Welkom bij Thuis" });
+}
+
+async function setUp({ u, history }: Opened) {
+  needsSetup = true;
+  act(() => history.push("/setup"));
+  await u.click(await screen.findByRole("radio", { name: /Thuis/ }));
+  await u.type(screen.getByRole("textbox", { name: /^Naam, bijvoorbeeld/ }), "Ons huis");
+  await u.type(screen.getByRole("textbox", { name: /^je naam/i }), "Bram");
+  await u.type(screen.getByRole("textbox", { name: /e-mailadres/i }), "bram@example.nl");
+  await u.type(screen.getByLabelText(/^wachtwoord/i), "een-lang-wachtwoord");
+  await u.type(screen.getByRole("textbox", { name: /installatiecode/i }), "abc-def");
+  await u.click(screen.getByRole("button", { name: /^start/i }));
+  await screen.findByRole("heading", { level: 1, name: "Zo is Brievie nu ingesteld" });
+}
+
+/** Bram goes to Mara's letter on purpose: nothing while the server thinks, then its answer. */
+async function bramTriesTheLetter({ history }: Opened) {
+  letterRequests = 0;
+  act(() => history.push(letterPath));
+  await waitFor(() => expect(letterRequests).toBeGreaterThan(0));
+  await pause();
+  hold.open();
+  await screen.findByText(NOT_FOUND);
+}
+
+describe("the next person in the same tab", () => {
+  it.each([
+    ["the password", false],
+    ["the password and a code", true],
+  ])("sees nothing of an expired session after signing in with %s", async (_way, code) => {
+    const app = await maraReads();
+    await sessionExpires();
+    const seen = watchSecret();
+    await signIn(app, "bram", { code });
+
+    // Not on the letter in the address of the login screen, but on the start page.
+    await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+    expect(app.history.location.pathname).toBe(`/w/${workspace.id}/mijn-post`);
+    await bramTriesTheLetter(app);
+    expect(seen()).toBe(false);
+  });
+
+  // Mara's session is over, but this tab has not noticed: there is no login screen in between.
+  it.each([
+    ["a reset link", resetPassword],
+    ["an invitation", acceptInvitation],
+    ["the setup", setUp],
+  ])("sees nothing after signing in through %s", async (_way, enter) => {
+    const app = await maraReads();
+    session = null;
+    await enter(app);
+    const seen = watchSecret();
+    expect(inMemory(app)).not.toContain(SECRET);
+    await bramTriesTheLetter(app);
+    expect(seen()).toBe(false);
+  });
+
+  it("gets no search term, undo bar or note of the person before", async () => {
+    const app = await maraReads();
+    act(() => {
+      requestSearch("scheiding");
+      showUndo(workspace.id, documentSummary.id);
+      showDismissed(workspace.id);
+      showLetterGone(workspace.id);
+    });
+    await screen.findByRole("button", { name: "Ongedaan maken" });
+    session = null;
+    await resetPassword(app);
+    expect(screen.queryByRole("button", { name: "Ongedaan maken" })).not.toBeInTheDocument();
+    expect(isDismissedPending(workspace.id)).toBe(false);
+    expect(takeLetterGone(workspace.id)).toBe(false);
+    act(() => app.history.push(`/w/${workspace.id}/zoeken`));
+    await screen.findByRole("heading", { level: 1, name: "Zoeken" });
+    expect(screen.getByRole("searchbox", { name: "Zoeken in je post" })).toHaveValue("");
+  });
+
+  it("does not get a late answer to what the person before saved", async () => {
+    const late = gate();
+    let saving = false;
+    let answered = false;
+    server.use(
+      http.patch(`${base}/documents/${documentSummary.id}/details`, async () => {
+        saving = true;
+        await late.opened;
+        answered = true;
+        return HttpResponse.json({ ...documentDetail, sender: SECRET, never_to_ai: true });
+      }),
+    );
+    const app = await maraReads();
+    await app.u.click(screen.getByRole("checkbox", { name: /^Niet naar AI/ }));
+    await waitFor(() => expect(saving).toBe(true));
+    await sessionExpires();
+    hold.open();
+    await signIn(app, "bram");
+    await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+    late.open();
+    await waitFor(() => expect(answered).toBe(true));
+    await pause();
+    expect(inMemory(app)).not.toContain(SECRET);
+  });
+
+  it("who signed in in another tab sees nothing once this tab comes back", async () => {
+    const app = await maraReads();
+    session = "bram";
+    comeBack();
+    await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+    expect(document.body).not.toHaveTextContent(SECRET);
+    expect(inMemory(app)).not.toContain(SECRET);
+    expect(app.history.location.pathname).toBe(`/w/${workspace.id}/mijn-post`);
+  });
+
+  it("who signed in in another tab sees nothing when moving on in this tab", async () => {
+    const app = await maraReads();
+    act(() => app.history.push("/account/wachtwoord"));
+    await screen.findByRole("heading", { level: 1, name: "Wachtwoord wijzigen" });
+    session = "bram";
+    const seen = watchSecret();
+    act(() => app.history.push(letterPath));
+    await waitFor(() =>
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "Wachtwoord wijzigen" }),
+      ).not.toBeInTheDocument(),
+    );
+    await pause();
+    hold.open();
+    await pause();
+    expect(seen()).toBe(false);
+    expect(inMemory(app)).not.toContain(SECRET);
+  });
+});
+
+describe("what the person before left on the open page", () => {
+  it("is gone at once for who signed in in another tab, also a term that was only typed", async () => {
+    const app = open(`/w/${workspace.id}/mijn-post`);
+    await screen.findAllByText(SECRET);
+    const field = () => screen.getByRole("searchbox", { name: "Zoeken in je post" });
+    await app.u.type(field(), "scheiding");
+    expect(field()).toHaveValue("scheiding");
+
+    // The start page is held back: the page of the person before must be empty before it opens.
+    const start = gate();
+    let starting = false;
+    server.use(
+      http.get(`*${API}/setup`, async () => {
+        starting = true;
+        await start.opened;
+        return HttpResponse.json({ needs_setup: false });
+      }),
+    );
+    session = "bram";
+    comeBack();
+    try {
+      await waitFor(() => expect(field()).toHaveValue(""));
+      expect(document.body).not.toHaveTextContent(SECRET);
+      await waitFor(() => expect(starting).toBe(true));
+    } finally {
+      start.open();
+      hold.open();
+    }
+    // `/` leads back to this same page.
+    await pause();
+    expect(app.history.location.pathname).toBe(`/w/${workspace.id}/mijn-post`);
+    expect(await screen.findByRole("heading", { level: 1, name: "Mijn post" })).toBeInTheDocument();
+    expect(field()).toHaveValue("");
+  });
+
+  it("does not throw somebody out of the invitation page with a late refusal", async () => {
+    session = null;
+    const app = open("/uitnodiging#invite-token");
+    const title = { level: 1, name: /Anna nodigt je uit/ };
+    await screen.findByRole("heading", title);
+    await act(async () => {
+      await app.queryClient
+        .fetchQuery({
+          queryKey: ["late"],
+          queryFn: () => {
+            throw new ApiFailure({ code: "not_authenticated", message: "Je bent niet ingelogd." });
+          },
+        })
+        .catch(() => undefined);
+    });
+    await pause();
+    expect(screen.getByRole("heading", title)).toBeInTheDocument();
+    expect(app.history.location.pathname).toBe("/uitnodiging");
+  });
+});
+
+describe("the login screen after an expired session", () => {
+  it("has nothing of the person in memory, and the closed page asked nothing again", async () => {
+    const app = await maraReads();
+    await sessionExpires();
+    await pause();
+    expect(inMemory(app)).not.toContain(SECRET);
+    const personal = app.queryClient
+      .getQueryCache()
+      .getAll()
+      .filter((query) => query.state.data !== null && query.queryKey[0] !== "setup-status");
+    expect(personal.map((query) => query.queryKey)).toEqual([]);
+    expect(app.queryClient.getMutationCache().getAll()).toEqual([]);
+    // Once, when the tab came back.
+    expect(letterRefusals).toBe(1);
+    expect(screen.getByRole("heading", { level: 1, name: "Inloggen" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["the password", false],
+    ["the password and a code", true],
+  ])("brings the same person back to the letter after %s", async (_way, code) => {
+    const app = await maraReads();
+    await sessionExpires();
+    await signIn(app, "mara", { code });
+    expect(await screen.findByRole("heading", { level: 1, name: SECRET })).toBeInTheDocument();
+    expect(app.history.location.pathname).toBe(letterPath);
+  });
+
+  it.each(["//evil.com", "https://evil.com", "/\\evil"])(
+    "does not follow the redirect %s outside the app, also for the same person",
+    async (target) => {
+      const app = await maraReads();
+      await sessionExpires();
+      act(() => app.history.replace(`/login?redirect=${encodeURIComponent(target)}`));
+      await signIn(app, "mara");
+      expect(await screen.findByRole("heading", { name: "Mijn post" })).toBeInTheDocument();
+      expect(app.history.location.href).toBe(`/w/${workspace.id}/mijn-post`);
+    },
+  );
+});

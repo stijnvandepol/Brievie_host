@@ -15,7 +15,7 @@ import {
   TextField,
 } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
-import { meQuery, workspacesQuery } from "../api/queries";
+import { signedIn } from "../api/person";
 import type { components } from "../api/schema";
 import { AiStatusSentence } from "../components/ai-status-line";
 import { formatTimeLeft, useSecondsLeft } from "../components/countdown";
@@ -128,10 +128,9 @@ function AcceptForm({ token, info }: { token: string; info: Info }) {
   const [step, setStep] = useState<string | null>(null);
   const [joined, setJoined] = useState(false);
 
-  function signedIn(user: components["schemas"]["UserOut"]) {
+  function enter(user: components["schemas"]["UserOut"]) {
     // Accepting signs in: the rest of the app asks the server who this is.
-    queryClient.setQueryData(meQuery.queryKey, user);
-    void queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey });
+    signedIn(queryClient, user);
     setPassword("");
     setStep(null);
     setJoined(true);
@@ -168,7 +167,7 @@ function AcceptForm({ token, info }: { token: string; info: Info }) {
         setStep(data.step);
         return;
       }
-      signedIn(data.user);
+      enter(data.user);
     },
     onError: (failure) => {
       // The address has an account: the form moves to the other choice, nothing is lost.
@@ -181,7 +180,7 @@ function AcceptForm({ token, info }: { token: string; info: Info }) {
     return (
       <SignInCode
         step={step}
-        onSignedIn={signedIn}
+        onSignedIn={enter}
         // Joined already: what is left is signing in.
         onRestart={() => void navigate({ to: "/login" })}
       />

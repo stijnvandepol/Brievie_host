@@ -4,7 +4,7 @@ import { createRoute, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Button, Form, Label, Radio, RadioGroup } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
-import { meQuery } from "../api/queries";
+import { signedIn } from "../api/person";
 import type { components } from "../api/schema";
 import { Icon } from "../components/icons";
 import { ErrorAlert, Field, Split, usePageTitle } from "../components/page";
@@ -34,7 +34,7 @@ function SetupPage() {
         return;
       }
       // Setting up logs you in.
-      queryClient.setQueryData(meQuery.queryKey, result.user);
+      signedIn(queryClient, result.user);
       // The new workspace says how it is set up, with what to do next (S 4.2).
       await navigate({
         to: "/w/$workspaceId/ingesteld",
@@ -66,7 +66,7 @@ function SetupPage() {
           step={step}
           firstSetup
           onSignedIn={async (user) => {
-            queryClient.setQueryData(meQuery.queryKey, user);
+            signedIn(queryClient, user);
             await navigate({ to: "/" });
           }}
           onRestart={() => void navigate({ to: "/login" })}

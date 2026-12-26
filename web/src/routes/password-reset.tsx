@@ -4,7 +4,7 @@ import { createRoute, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Button, FieldError, Form, Input, Label, Text, TextField } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
-import { meQuery, workspacesQuery } from "../api/queries";
+import { signedIn } from "../api/person";
 import type { components } from "../api/schema";
 import { useFragmentToken } from "../components/fragment-token";
 import { ErrorAlert, Split, usePageTitle } from "../components/page";
@@ -26,10 +26,9 @@ function PasswordResetPage() {
 
   useFragmentToken(setToken);
 
-  async function signedIn(user: components["schemas"]["UserOut"]) {
+  async function enter(user: components["schemas"]["UserOut"]) {
     // Completing a reset signs in.
-    queryClient.setQueryData(meQuery.queryKey, user);
-    await queryClient.invalidateQueries({ queryKey: workspacesQuery.queryKey });
+    signedIn(queryClient, user);
     await navigate({ to: "/" });
   }
 
@@ -49,7 +48,7 @@ function PasswordResetPage() {
         setStep(result.step);
         return;
       }
-      await signedIn(result);
+      await enter(result);
     },
   });
 
@@ -68,7 +67,7 @@ function PasswordResetPage() {
       <Split>
         <SignInCode
           step={step}
-          onSignedIn={signedIn}
+          onSignedIn={enter}
           onRestart={() => void navigate({ to: "/login" })}
         />
       </Split>
