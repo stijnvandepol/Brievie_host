@@ -7,15 +7,18 @@ import {
   annaPerson,
   asRole,
   belasting,
+  comeBack,
   documentDetail,
   documentHandlers,
   documentSummary,
+  errorBody,
   gate,
   HttpResponse,
   http,
   loggedInHandlers,
   papa,
   renderApp,
+  renderRealApp,
   sales,
   server,
   trashedLetter,
@@ -1205,5 +1208,37 @@ describe("the letter's origin (intake)", () => {
     await screen.findByRole("img", { name: "Pagina 1 van 3" });
     expect(screen.queryByRole("link", { name: "Origineel downloaden" })).not.toBeInTheDocument();
     expect(screen.queryByText("Binnengekomen via upload")).not.toBeInTheDocument();
+  });
+});
+
+describe("a letter the server no longer shows to this person", () => {
+  it("disappears from the page, with its sender and its actions", async () => {
+    server.use(...loggedInHandlers(), ...documentHandlers());
+    renderRealApp(path);
+    await screen.findByRole("heading", { level: 1, name: "Belastingdienst" });
+    server.use(
+      http.get(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}`, () =>
+        HttpResponse.json(errorBody("document_not_found", "We kunnen dit document niet vinden."), {
+          status: 404,
+        }),
+      ),
+    );
+    comeBack();
+    expect(await screen.findByText("We kunnen dit document niet vinden.")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1, name: "Brief" })).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Belastingdienst");
+    expect(document.title).not.toContain("Belastingdienst");
+    expect(screen.queryByText("Tekst van de brief")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Markeer als/ })).not.toBeInTheDocument();
+
+    // Then the connection is lost: the letter does not come back.
+    server.use(
+      http.get(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}`, () =>
+        HttpResponse.error(),
+      ),
+    );
+    comeBack();
+    expect(await screen.findByText(/We kunnen de server niet bereiken/)).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent("Belastingdienst");
   });
 });

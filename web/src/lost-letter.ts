@@ -9,6 +9,10 @@ export function showLetterGone(workspaceId: string) {
   pending = workspaceId;
 }
 
+export function clearLetterGone() {
+  pending = null;
+}
+
 /** Whether the page of this workspace should say it; clears it. */
 export function takeLetterGone(workspaceId: string): boolean {
   const shown = pending === workspaceId;

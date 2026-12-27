@@ -1,10 +1,10 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createRoute, useRouter } from "@tanstack/react-router";
-import { type FormEvent, useState } from "react";
+import { type FormEvent, useEffect, useState } from "react";
 import { Button, Form } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
-import { meQuery } from "../api/queries";
+import { forgetAtLogin, signedIn } from "../api/person";
 import type { components } from "../api/schema";
 import { ErrorAlert, Field, Split, usePageTitle } from "../components/page";
 import { SignInCode } from "../components/sign-in-code";
@@ -22,10 +22,13 @@ function LoginPage() {
   // A second step follows the password: the code from the app, or setting it up.
   const [step, setStep] = useState<string | null>(null);
 
-  function signedIn(user: User) {
-    queryClient.setQueryData(meQuery.queryKey, user);
-    // The page the session ended on (also after the second step), if it is inside the app.
-    router.history.push(safeRedirect(redirect));
+  useEffect(() => forgetAtLogin(queryClient), [queryClient]);
+
+  function enter(user: User) {
+    // The page the session ended on (also after the second step), if it is inside the app and
+    // this is the person whose session it was. Anybody else starts at the start page.
+    const samePerson = signedIn(queryClient, user);
+    router.history.push(samePerson ? safeRedirect(redirect) : "/");
   }
 
   const login = useMutation({
@@ -39,7 +42,7 @@ function LoginPage() {
         setStep(result.step);
         return;
       }
-      signedIn(result);
+      enter(result);
     },
   });
 
@@ -54,7 +57,7 @@ function LoginPage() {
       <Split>
         <SignInCode
           step={step}
-          onSignedIn={signedIn}
+          onSignedIn={enter}
           onRestart={() => {
             login.reset();
             setStep(null);
