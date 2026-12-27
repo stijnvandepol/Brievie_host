@@ -7,7 +7,10 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.10.2] - 2026-12-27
+
 Een lek in de webinterface is gedicht. Gebruiken meer mensen dezelfde browser? Werk dan snel bij.
+Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
 
 ### Opgelost
 
