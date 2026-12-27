@@ -55,11 +55,28 @@ const clock: Middleware = {
   },
 };
 
+let generation = 0;
+
+/** From now on no answer to a request already sent reaches the app: it was asked for the
+ * person before. */
+export function dropLateAnswers(): void {
+  generation += 1;
+}
+
+async function fetchForThisPerson(request: Request): Promise<Response> {
+  const asked = generation;
+  // Looked up per call, so a test double installed after import is used.
+  const response = await globalThis.fetch(request);
+  // Until the whole body is in: the person can change while it is still coming.
+  await response.clone().arrayBuffer();
+  if (asked !== generation) throw new Error("Answer to a request of the previous person");
+  return response;
+}
+
 export const api = createClient<paths>({
   baseUrl: globalThis.location.origin,
   credentials: "include",
-  // Looked up per call, so a test double installed after import is used.
-  fetch: (request) => globalThis.fetch(request),
+  fetch: fetchForThisPerson,
 });
 api.use(csrf, language, clock);
 
@@ -72,6 +89,11 @@ function isErrorBody(value: unknown): value is ErrorBody {
     typeof value.code === "string" &&
     typeof value.message === "string"
   );
+}
+
+/** The server says it is not there, or not for this person (it does not say which). */
+export function isNotFound(error: unknown): boolean {
+  return error instanceof ApiFailure && error.code?.endsWith("_not_found") === true;
 }
 
 /** The server's own sentence when there is one, otherwise a calm fallback. */

@@ -23,9 +23,8 @@ import {
   TextField,
 } from "react-aria-components";
 import { ApiFailure, api, errorMessage, serverClockOffset } from "../api/client";
+import { forgetPerson } from "../api/person";
 import { menuCountsQuery, meQuery, visibilityQuery } from "../api/queries";
-import { resetSearch } from "../search-term";
-import { clearUndo } from "../undo-trash";
 import { Icon, type IconName } from "./icons";
 import { LanguageSwitch } from "./language-switch";
 import { NoticeBar } from "./notice-bar";
@@ -567,9 +566,7 @@ export function Shell({
       if (!response.ok && response.status !== 401) throw new ApiFailure(error);
     },
     onSuccess: async () => {
-      queryClient.clear();
-      resetSearch();
-      clearUndo();
+      forgetPerson(queryClient);
       await navigate({ to: "/login" });
     },
   });

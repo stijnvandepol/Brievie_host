@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
   API,
+  comeBack,
   errorBody,
   gate,
   HttpResponse,
@@ -12,6 +13,7 @@ import {
   people,
   peopleHandlers,
   renderApp,
+  renderRealApp,
   server,
   workspace,
 } from "../test-utils";
@@ -414,5 +416,23 @@ describe("security review of PR #43", () => {
     renderApp(detail(bram.id));
     const facts = await screen.findByRole("region", { name: "Gegevens van Bram" });
     expect(facts).toHaveTextContent("Niet te zien");
+  });
+
+  it("takes the person away when the server no longer shows this workspace", async () => {
+    server.use(...loggedInHandlers(), ...peopleHandlers());
+    renderRealApp(detail(bram.id));
+    await screen.findByRole("heading", { level: 1, name: "Bram" });
+    server.use(
+      http.get(`${base}/people`, () =>
+        HttpResponse.json(errorBody("workspace_not_found", "Werkruimte niet gevonden."), {
+          status: 404,
+        }),
+      ),
+    );
+    comeBack();
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "Persoon niet gevonden" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Gegevens van Bram" })).not.toBeInTheDocument();
   });
 });
