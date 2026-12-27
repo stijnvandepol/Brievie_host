@@ -90,8 +90,16 @@ de AI op pauze.
 - **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Een beheerder kon
   een label op "Nooit naar AI" zetten en een regel maken die het geeft bij een woord of afzender. In
   het logboek stond dan welke brieven thuisbleven, ook brieven die de beheerder niet mag zien. Dit kon
-  in 0.10.0 en 0.10.1. Dat een brief niet verstuurd is, staat er nu alleen nog voor een beheerder die
+  in 0.10.0, 0.10.1 en 0.10.2. Dat een brief niet verstuurd is, staat er nu alleen nog voor een beheerder die
   de brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds.
+
+## [0.10.2] - 2026-12-27
+
+Een lek in de webinterface is gedicht. Gebruiken meer mensen dezelfde browser? Werk dan snel bij.
+Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
+
+### Opgelost
+
 - **De volgende persoon zag post van de vorige.** Verliep je sessie, of werd die ergens anders
   beëindigd, terwijl Brievie openstond? En logde iemand anders binnen ongeveer vijf minuten in
   hetzelfde tabblad in, zonder de pagina opnieuw te laden? Dan kwam die persoon op de brief die jij
