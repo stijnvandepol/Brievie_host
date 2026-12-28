@@ -159,9 +159,10 @@ key. When a first try left and a second may not go any more, there is one row, `
 leave. A private letter kept back is always logged as private, never with its flag or label.
 Rows are removed after 180 days.
 
-One thing can still be worked out: when the workspace's log names a letter (it was made private,
-for example) and the send log has no row of it, it was kept home, or read while the AI was off.
-
+One thing can still be guessed: when the workspace's log names a letter (it was made private,
+for example) and the send log has no row of it, it may have been kept home. It can also be a letter
+that is not read yet, that was read while the AI was off, that failed before the AI step, that is an
+own document (no AI reads those), or whose rows were older than 180 days.
 
 ### Integrations (Koppelingen: Paperless-ngx and webhook)
 
@@ -173,7 +174,7 @@ address, after a tick).
 
 | Integration | What is sent to that address |
 |---|---|
-| Paperless-ngx | **The whole file of the letter**: the original, or a PDF of its pages. So everything on the page goes, **a readable BSN too**. With it: a title (sender and date, or the title of an own document), the letter's date, the sender, the type, the names of its labels and a tag (`brievie`), and a file name with the letter's id. A BSN is masked in the title and the sender only. Not the recognised text, the summary, the tasks or the persons |
+| Paperless-ngx | **The whole file of the letter**: the original, or a PDF of its pages as they are stored. So everything on the page goes, **a readable BSN too**. An original goes unchanged: a photo with its EXIF data, which can hold the place it was taken. With it: a title (sender and date, or the title of an own document), the letter's date, the sender, the type, the names of its labels and a tag (`brievie`), and a file name with the letter's id. A BSN is masked in the title and the sender only. Not the recognised text, the summary, the tasks or the persons |
 | Webhook | A signed message with ids (of the delivery, the workspace and the letter), the time and a link to the letter, which holds your server's address. No sender, type or content. The link opens only for somebody who signs in and may read the letter |
 
 - **When a letter goes.** To Paperless when a member presses "Naar Paperless" on a letter; to either
@@ -182,8 +183,9 @@ address, after a tick).
   hand. A member can send a private letter to Paperless, after an extra confirmation.
 - **Other calls.** Before a file goes, Brievie asks Paperless whether it has that file (by its
   SHA-256) and looks up the names of the sender, the type and the labels, which it adds when they are
-  missing. After it, Brievie asks whether the file was processed. "Test" sends a webhook a message
-  with the id of the workspace only, and asks Paperless one question without a letter.
+  missing. After it, Brievie asks whether the file was processed. "Test" sends a webhook a signed
+  message with the id of the workspace, an id of the message and the time, nothing about a letter;
+  it asks Paperless one question without a letter.
 - **Stopping.** Remove the integration: the agreement ends and letters that still wait are not sent.
   **What was sent stays there.** Deleting a letter in Brievie, also for good, does not delete the copy
   in Paperless: remove it there. Whoever may look in Paperless sees it, whatever Brievie's own
@@ -191,7 +193,8 @@ address, after a tick).
 - **What Brievie keeps.** The address (not encrypted) and the key or secret (sealed with the
   workspace key). A history of agreements: who, when, the host, the port and a hash of the address. The
   workspace's log says that an integration was added, changed, agreed to or removed, and that a member
-  sent a letter, with ids and the kind only. The letter's own history says where it was sent, also
+  sent a letter, with ids and the kind only. For a change it says which setting (the address or the
+  secret, for example), never its value. The letter's own history says where it was sent, also
   by a rule. A row per delivery (when, whether it went, an error code) is removed 30 days after it
   is done. The server's log holds ids and codes, never an address, a name, a key or a letter.
 
