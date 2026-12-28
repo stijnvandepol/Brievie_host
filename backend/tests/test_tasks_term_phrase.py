@@ -25,7 +25,12 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
             "Zie   de\nbijlage. U heeft tot 1 december om te reageren!",
             "tot 1 december om te reageren",
         ),
+        ("Betaal voor eind december.", "voor eind december"),
+        ("Reageer binnen 48 uur.", "binnen 48 uur"),
         ("Geen datum hier.", ""),
+        # They stop the autopilot, but hold no date to fill in.
+        ("Stuur het per omgaande terug.", ""),
+        ("Bel voor een afspraak.", ""),
         ("", ""),
     ],
 )

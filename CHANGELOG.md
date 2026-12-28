@@ -92,6 +92,13 @@ de AI op pauze.
   het logboek stond dan welke brieven thuisbleven, ook brieven die de beheerder niet mag zien. Dit kon
   in 0.10.0, 0.10.1 en 0.10.2. Dat een brief niet verstuurd is, staat er nu alleen nog voor een beheerder die
   de brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds.
+- **"Brieven zelf bevestigen" miste gewone termijnen.** Stond er "zes weken de tijd", "binnen 48 uur",
+  "per omgaande", "voor eind december" of een afspraak op een datum in een brief? Dan kon Brievie de
+  brief toch zelf bevestigen. Zonder taak stond hij daarna op "Afgehandeld". Ook een tweede termijn naast
+  een betaling kon wegvallen. Nu laat Brievie zo'n brief voor jou staan. Dat geldt ook voor een brief
+  zonder taak met een datum, als er een datum in staat die nog komt. Er blijven dus meer brieven
+  staan om te controleren. Bij een taak zonder datum zie je ook vaker "Datum nodig". Brieven die al
+  bevestigd zijn, veranderen niet. Gebruik je dit? Kijk dan brieven met "Automatisch door AI" nog eens na.
 
 ## [0.10.2] - 2026-12-27
 

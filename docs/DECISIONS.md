@@ -7549,3 +7549,25 @@ Supersedes: "the whole log is still theirs" (part A, above) and "the send log is
 - A restore brings back the choices of the back-up: one made since then is gone, and those letters go.
 - A rule "contains X, put on person Me" still lets an administrator read new letters of others that are
   not private. That is what the rule does, not the log.
+
+## 2026-12-28: The autopilot confirms only when every term is a task
+
+An audit ran ordinary sentences through `decide_confirmation`: "zes weken de tijd", "binnen 48 uur",
+"voor eind december" and an appointment on a date were confirmed, and a second term beside a payment
+was lost. The notice already promised that such a letter waits; its text and version stay.
+
+- **Every term must be the deadline of a task** (`autopilot._leaves_a_term`), instead of counting terms
+  against tasks: a count passes two tasks on the first day while the second term is lost, and counts a
+  day named twice as two. A term without a printed day ("binnen 14 dagen") always stops the letter, as
+  a task's deadline is always a printed date.
+- **Any day in the future** stops a letter without actions or with an action without a deadline. Beside
+  dated tasks only it must be a term: a day after a term word, or any day in a letter that names an
+  appointment. "Per 1 januari wijzigt ons tarief" beside a dated payment does not stop it.
+- **A date without a year** that passed at most 120 days ago is that day ("uw brief van 2 november");
+  any other is read as the next one.
+- **`term_phrase` quotes the new terms too** ("Datum nodig"), not a demand to act at once or an
+  appointment: those hold no date to fill in.
+- **Known costs.** An invoice that says "binnen 14 dagen" and also prints its due date waits, and so
+  does one with a period "t/m" a day ahead, "zo snel mogelijk" about the sender, and "bel voor een
+  afspraak" without a dated task. Known misses: "voor vrijdag" (also "for Friday"), "na 14 dagen", and
+  a day ahead without a term word beside a dated task.

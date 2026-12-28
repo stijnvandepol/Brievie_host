@@ -417,6 +417,7 @@ _MONTHS = {
 }  # fmt: skip
 # The written month names `dates_in` reads, longest first, as a regex alternation.
 MONTH_NAMES_PATTERN = "|".join(sorted(_MONTHS, key=len, reverse=True))
+MONTH_NUMBERS: Mapping[str, int] = _MONTHS
 _ISO_DATE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
 _NAMED_DATE = re.compile(

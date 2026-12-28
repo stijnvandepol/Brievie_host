@@ -8,7 +8,7 @@ import pytest
 
 from apps.documents.models import Document
 from apps.documents.schemas import ConfirmIn
-from apps.pipeline.autopilot import decide_confirmation, mentions_term
+from apps.pipeline.autopilot import _dates_ahead, decide_confirmation, mentions_term
 from apps.pipeline.schema import ExtractionPayload
 from apps.pipeline.validation import validate
 from apps.tasks.models import Task
@@ -333,6 +333,58 @@ def test_one_action_without_a_deadline_among_dated_ones_stays_a_proposal() -> No
         "no later than Friday",
         "before 1 December 2026",
         "before December 1, 2026",
+        "binnen 14 uur",
+        "binnen 48 uur",
+        "binnen de 14 dagen",
+        "binnen maximaal 14 dagen",
+        "binnen uiterlijk veertien (14) dagen",
+        "binnen een periode van 3 weken",
+        "binnen 10 tot 14 dagen",
+        "binnen een half jaar",
+        "binnen de maand",
+        "over 14 dagen",
+        "over twee weken",
+        "zes weken de tijd",
+        "u heeft nog twee maanden",
+        "u krijgt 14 dagen",
+        "14 dagen vanaf vandaag",
+        "nog 14 dagen",
+        "in de komende 14 dagen",
+        "binnen 14 dgn",
+        "voor aanstaande maandag",
+        "tot 24 uur van tevoren",
+        "voor eind december",
+        "voor het einde van de maand",
+        "per eind januari",
+        "voor de 15e van de maand",
+        "Betaal voor de 15e.",
+        "op de eerste van de maand",
+        "voor de 15e januari",
+        "vóór januari",
+        "vóór vrijdag",
+        "donderdag om 10 uur",
+        "per omgaande",
+        "zo spoedig mogelijk",
+        "z.s.m.",
+        "per direct",
+        "Neem dan direct contact op",
+        "Betaal dit bedrag direct",
+        "om 10.00 uur",
+        "de zitting is op 14 januari",
+        "de hoorzitting",
+        "het spreekuur",
+        "Uw afspraak",
+        "U moet uw pas inleveren",
+        "within 48 hours",
+        "within the next 14 days",
+        "you have six weeks",
+        "by the end of December",
+        "by 15 January",
+        "by the 15th",
+        "by Friday",
+        "as soon as possible",
+        "your appointment",
+        "the hearing",
     ],
 )
 def test_mentions_term_finds_a_term(phrase: str) -> None:
@@ -347,7 +399,6 @@ def test_mentions_term_finds_a_term(phrase: str) -> None:
         "binnenkort",
         "binnen de gemeente",
         "voor 5 personen",
-        "binnen 14 uur",
         "tot ziens",
         "voor 2026 geldt",
         "voor vrijdag",
@@ -357,14 +408,130 @@ def test_mentions_term_finds_a_term(phrase: str) -> None:
         "tot slot",
         "before you",
         "",
+        "voor de 2e keer",
+        "op de 1e verdieping",
+        "de factuur voor januari",
+        "u betaalt per half jaar",
+        "de vaste lasten",
+        "zijn bezittingen",
+        "één bezitting",
+        "wij werken op afspraak",
+        "u kunt direct terecht",
+        "directeur",
+        "om 12,50 euro",
+        "looking forward to hearing from you",
+        "3 maanden gratis",
     ],
 )
 def test_mentions_term_ignores_ordinary_words(phrase: str) -> None:
     assert mentions_term(phrase) is False
 
 
+HEAD = "Belastingdienst\nDatum 3 november 2026\n"
+
+
+def _no_actions(raw: dict[str, object]) -> None:
+    raw["acties"] = []
+
+
+def _undated(raw: dict[str, object]) -> None:
+    action(raw)["deadline"] = dict(NO_DEADLINE)
+
+
+def _pays_15_january(raw: dict[str, object]) -> None:
+    deadline_of(raw).update(waarde="2027-01-15", bron="uiterlijk 15 januari 2027")
+
+
+# Sentences of the audit of 28 December 2026 and their neighbours. The AI found no task, one
+# without a date, or only the payment: a confirm would show the letter as "Afgehandeld" or
+# lose the second term.
+@pytest.mark.parametrize(
+    ("change", "sentence"),
+    [
+        (_no_actions, "U moet op 15 januari 2027 om 10.00 uur op het spreekuur zijn."),
+        (_no_actions, "U heeft zes weken de tijd om te reageren op dit voorstel."),
+        (_no_actions, "Stuur het formulier per omgaande terug."),
+        (_no_actions, "Reageer binnen 48 uur."),
+        (_no_actions, "Betaal binnen de 14 dagen."),
+        (_no_actions, "Betaal binnen maximaal 14 dagen."),
+        (_no_actions, "Over 14 dagen halen wij de container op."),
+        (_no_actions, "De zitting is op 14 januari."),
+        (_no_actions, "Betaal voor de 15e van de maand."),
+        (_undated, "Betaal voor eind december."),
+        (
+            _pays_15_january,
+            "Betaal uiterlijk 15 januari 2027. Stuur het formulier terug binnen 14 dagen.",
+        ),
+        # A day ahead without any word of a term, in every way a letter prints it.
+        (_no_actions, "Wij verwachten u op 20 december 2026."),
+        (_no_actions, "Wij verwachten u op 20 december."),
+        (_no_actions, "Wij verwachten u op 20-12-2026."),
+        (_no_actions, "Wij verwachten u op 20/12/26."),
+        (_no_actions, "Wij verwachten u op 2026-12-20."),
+        (_no_actions, "We expect you on December 20, 2026."),
+        (_no_actions, "We expect you on 20th December 2026."),
+        (_undated, "Wij verwachten u op 20 december 2026."),
+        # A second term beside the payment of 1 December, with a day of its own.
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk op 15 december 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk op 15 december."),
+        (None, "Betaal vóór 1 december 2026. Reageer vóór 15-12."),
+        (None, "Betaal vóór 1 december 2026. Reageer voor 2026-12-15."),
+        (None, "Betaal vóór 1 december 2026. Please answer before December 15, 2026."),
+        (None, "Betaal vóór 1 december 2026. De zitting is op 14 januari 2027."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk vrijdag."),
+        (None, "Betaal vóór 1 december 2026. Stuur het formulier per omgaande terug."),
+    ],
+)
+def test_a_term_that_is_no_task_keeps_the_letter_a_proposal(
+    change: Change | None, sentence: str
+) -> None:
+    assert build(change, text=HEAD + sentence) is None
+
+
+@pytest.mark.parametrize(
+    ("change", "sentence"),
+    [
+        (_no_actions, "Deze brief is alleen ter informatie. U hoeft niets te doen."),
+        (_no_actions, "Dit is het antwoord op uw brief van 2 november."),
+        (_no_actions, "Dit is het antwoord op uw brief van 2 november 2026."),
+        (_no_actions, "Wij zijn verhuisd op 01-10-2026."),
+        (_no_actions, "Datum: 14 november 2026"),
+        (_undated, "Wij ontvangen graag uw rekeningnummer."),
+        (None, "Betaal vóór 1 december 2026."),
+        # The same day named more than once is one term.
+        (None, "Betaal vóór 1 december 2026. Uiterste betaaldatum: 01-12-2026."),
+        (None, "Betaal vóór 1 december 2026. Dus uiterlijk 1 december."),
+        # Beside a task with its date, a day ahead that is no term does not stop it.
+        (None, "Betaal vóór 1 december 2026. Per 1 januari 2027 wijzigt ons tarief."),
+        # A term that has passed needs no task beside the one that runs.
+        (None, "U kon tot 1 november 2026 reageren. Betaal vóór 1 december 2026."),
+        # An appointment that has been, and the date of the letter itself.
+        (None, "Datum: 14 november 2026. Afspraak: 2 november. Betaal vóór 1 december 2026."),
+    ],
+)
+def test_a_letter_without_a_loose_term_still_confirms(change: Change | None, sentence: str) -> None:
+    assert build(change, text=HEAD + sentence) is not None
+
+
+def test_two_terms_with_a_day_need_a_task_for_each_day() -> None:
+    text = HEAD + "Betaal vóór 1 december 2026. Reageer uiterlijk 15 december 2026."
+
+    def second(day: str, quote: str) -> Change:
+        def change(raw: dict[str, object]) -> None:
+            other = copy.deepcopy(action(raw))
+            other.update(type="reageren", omschrijving="Stuur het formulier terug")
+            other["deadline"] = {"waarde": day, "bron": quote, "zekerheid": 0.95}
+            raw["acties"] = [action(raw), other]
+
+        return change
+
+    assert build(second("2026-12-15", "uiterlijk 15 december 2026"), text=text) is not None
+    # Two tasks, but both for the first day: the second term is still lost.
+    assert build(second("2026-12-01", "vóór 1 december 2026"), text=text) is None
+
+
 NO_TERM_TEXT = (
-    "Belastingdienst\nDatum 3 november 2026\nWij sturen u deze aanslag. Bedrag 01-12-2026 euro."
+    "Belastingdienst\nDatum 3 november 2026\nWij sturen u deze aanslag. Bedrag 10-11-2026 euro."
 )
 
 
@@ -375,9 +542,10 @@ def without_deadline(raw: dict[str, object]) -> None:
 def with_invoice_due(raw: dict[str, object]) -> None:
     raw["factuur"] = {
         "nummer": None,
-        "vervaldatum": "2026-12-01",
+        # A day that has passed: a day ahead stops the letter by itself.
+        "vervaldatum": "2026-11-10",
         "bedrag_incl": None,
-        "bron": "Bedrag 01-12-2026 euro",
+        "bron": "Bedrag 10-11-2026 euro",
         "zekerheid": 0.95,
     }
 
@@ -510,14 +678,39 @@ def test_a_description_over_the_limit_stays_a_proposal() -> None:
         "voor 1-" * 50_000,
         "within " * 100_000,
         "before 1 " * 50_000,
+        "binnen de het een " * 15_000,
+        "binnen de" + " " * 100_000 + "x",
+        "10 tot 14 - " * 20_000,
+        "over 14 " * 30_000,
+        "u heeft nog dan nu " * 12_000,
+        "voor het einde van de " * 12_000,
+        "voor de 15e keer " * 12_000,
+        "uiterlijk op " * 20_000,
+        "donderdag om " * 20_000,
+        "neem een twee drie vier " * 10_000,
+        "zo spoedig " * 25_000,
+        "om 10.00 " * 25_000,
+        "within the next a " * 15_000,
+        "by the end " * 25_000,
+        "1 december " * 25_000,
+        "1 december 20" * 20_000,
+        "1-12-20" * 25_000,
+        "december 1, " * 20_000,
+        "uiterlijk " * 6 + "a" * 100_000,
     ],
 )
-def test_mentions_term_stays_fast_on_long_text(text: str) -> None:
+def test_the_term_checks_stay_fast_on_long_text(text: str) -> None:
     import time
 
     started = time.monotonic()
     mentions_term(text)
     assert time.monotonic() - started < 1.0
+    # The whole decision too, also the part that reads every printed date.
+    long_letter = TEXT + "\n" + text[:100_000]
+    started = time.monotonic()
+    build(text=long_letter)
+    _dates_ahead(long_letter, TODAY)
+    assert time.monotonic() - started < 2.0
 
 
 def test_an_english_summary_changes_no_guard_rail() -> None:
