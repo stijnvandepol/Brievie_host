@@ -15,15 +15,18 @@ export const SEND_LOG_PAGE = 50;
 
 const dateTime = dateFormat({ dateStyle: "medium", timeStyle: "short" });
 
-/** What happened to the letter, in plain words; a later code shows as it comes. */
-export function outcomeLabel(outcome: string): string {
+/** What happened to the letter, in plain words; a later code shows as it comes. The own network
+ * (`host` "local") may read a private letter, so "privébrief" is not the reason there. */
+export function outcomeLabel(outcome: string, host = ""): string {
   switch (outcome) {
     case "sent":
       return t`Verstuurd`;
     case "failed":
       return t`Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.`;
     case "excluded_private":
-      return t`Niet verstuurd: privébrief`;
+      return host === "local"
+        ? t`Niet verstuurd: deze brief mag niet naar de AI`
+        : t`Niet verstuurd: privébrief`;
     case "excluded_flag":
       return t`Niet verstuurd: Niet naar AI`;
     case "excluded_label":
@@ -106,7 +109,7 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
       <td>{entry.host === "local" ? t`Eigen netwerk` : entry.host}</td>
       <td>{entry.model}</td>
       <td>{presetLabel(entry.preset, entry.host)}</td>
-      <td>{outcomeLabel(entry.outcome)}</td>
+      <td>{outcomeLabel(entry.outcome, entry.host)}</td>
       {/* A row the last check stopped holds what it found, not codes that went along. */}
       <td>
         {entry.outcome === "blocked_by_guard" && anyCount(entry.masked_counts)
@@ -121,7 +124,8 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
  * "Verzendlogboek AI" (admins): per request to the AI, or letter kept from it, when, which service and model,
  * what was sent or why not, and how many values were masked. Never text, names or a key:
  * the server keeps none of that. Newest first, "Meer laden" for the next page (keyset: the
- * last row's time and id).
+ * last row's time and id). The server leaves out that a letter was kept home when the
+ * administrator may not see it or it is in the trash; the last line says so.
  */
 export function AiSendLog({ workspaceId }: { workspaceId: string }) {
   const log = useInfiniteQuery({
@@ -187,6 +191,11 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
             {t`Meer laden`}
           </Button>
         </div>
+      ) : null}
+      {log.data ? (
+        <p className="muted">
+          {t`Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef.`}
+        </p>
       ) : null}
     </section>
   );

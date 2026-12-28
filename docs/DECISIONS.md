@@ -7301,3 +7301,53 @@ Found by the research into making AI use configurable (22 December). No new depe
   it: another administrator who changes that in between gets a row with the newer choice.
 - **More care words** in the start set, for new labels only. "Diagnose" is left out: a garage
   writes it too.
+
+## 2026-12-28: a release only from a tested commit
+
+Found by the audit of 28 December. A tag on any commit was published, tested or not.
+
+- **`release.yml` asks for a green CI run of the tagged commit**, in job `check`, before anything is
+  built (`.github/scripts/release-tested.py`, `actions: read` on that job only), and the commit must
+  be on `main` or a `release/...` branch. `ci.yml` therefore also runs on a push to `release/**`.
+- **Only a push run counts.** A scheduled run and one by hand skip the jobs that judge the code and
+  are green all the same; a pull request's run tests the merge with its base.
+- **It waits for a run that still goes** (45 minutes), since the PostgreSQL bot tags right after its
+  merge. Not chosen: failing at once (every bot release would need a hand).
+- **A script of its own**, not a rule of `release-check.py`: that one also runs without a token
+  (before a tag, in the bot's `tag` job, in the tests), and needs no flag to skip this.
+- **The bot's branch `release/postgres-patch` is left out** of both: its pull request runs CI, and
+  its release comes from `main`.
+- **`setup-node` in `ci.yml` keeps no cache.** With a release branch as trigger zizmor reports it
+  (cache poisoning). So the `web` job takes no packages from an earlier run; its cost is a download
+  per run. This holds for `web` only: `setup-uv` in the other jobs keeps its default cache.
+- **It guards against mistakes, not against somebody with push rights.** They can push a
+  `release/x` branch with a `ci.yml` of their own, or tag a commit from before this gate, whose
+  `release.yml` does not ask. Rulesets close that, in the owner's GitHub settings: one on the tags
+  `v*` (SELFHOST section 26, step 4) and one on the branches `release/**`.
+
+## 2026-12-23: CI: port 443 is held by GitHub's own proxy; the jobs publish on 127.0.0.1
+
+In every round one to four compose jobs failed with "failed to bind host port 0.0.0.0:443/tcp:
+address already in use", each time others (32 of 443 jobs on 21-23 December).
+
+- **The holder, measured** with a kernel trace (bpftrace on `inet_csk_get_port`) and `ss` from
+  the first step on (runs 51323085420 and 51323980529): `/opt/hca/outbound-proxy` (systemd unit
+  `egress-outbound-proxy.service`, "Actions egress proxy outbound listener") listens on
+  `127.0.0.2:443` for the whole job. GitHub has it on part of the runners only, which is why it
+  looked random: of the 16 runners that started the stack as `dast` does, the 4 with the proxy
+  failed and the 12 without it passed; on the 2 with it in the second run every start failed.
+  A port published without an address binds `0.0.0.0`, which overlaps `127.0.0.2`. Any listener
+  there gives the same error.
+- **It was not a port left by a stopped container**, as `compose-up.sh` (9 December) said: most
+  failures were the first container of the job.
+- **The retry hid it.** After a failed bind Docker 29.4.2 starts the container on the second try
+  with no published port at all (8443 is missing too) and reports success. `one-scan` and
+  `one-parser` passed that way, `one-stack` failed a minute later. The script is gone.
+- **The fix:** `.github/scripts/publish-on-loopback.sh`, a step of every job that starts a
+  stack, sets the bridge option `host_binding_ipv4` to `127.0.0.1` in the runner's Docker
+  daemon. `127.0.0.1:443` is free and the only address the checks speak to. The user's compose
+  file and those of older releases run unchanged, on the same ports.
+- **Not tested any more by the start alone:** that Docker binds the ports on every address of the
+  host. That is Docker's default, and no check used another address.
+- **Not done:** stopping GitHub's proxy (it is part of their platform), another port than 443
+  (the jobs prove the port that a moved install keeps), a retry.

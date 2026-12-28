@@ -7,6 +7,37 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.10.3] - 2026-12-29
+
+Een lek in het verzendlogboek van de AI is gedicht. Gebruik je AI met meer mensen? Werk dan snel bij.
+Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
+
+### Beveiliging
+
+- **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Dit kon in 0.10.0,
+  0.10.1 en 0.10.2, alleen als AI aanstond. Een beheerder zag in het logboek ook dat een brief
+  thuisbleef die hij niet mag zien, zoals een privébrief of post van een collega: wanneer dat was en
+  waarom. De tekst stond er niet. Maar een beheerder kon een label op "Nooit naar AI" zetten en een
+  regel maken die het geeft bij een woord of afzender. Het logboek liet dan zien in welke nieuwe
+  brieven dat woord stond. Nu ziet een beheerder alleen nog dat een brief niet verstuurd is als hij
+  die brief mag zien. Staat een brief in de prullenbak of is hij gewist, dan staat het er voor
+  niemand meer. Wat wel verstuurd is, ziet elke beheerder nog steeds. Werk bij naar 0.10.3; meer
+  hoef je niet te doen. Het geldt dan ook voor wat er al in het logboek stond.
+
+### Opgelost
+
+- **Een nieuwe brief is na een stroomstoring niet leeg.** Viel de stroom uit vlak na het opslaan, dan
+  kon een pagina leeg zijn terwijl Brievie al had gezegd dat hij bewaard was. Brievie wacht nu tot de
+  pagina echt op de schijf staat.
+
+### Gewijzigd
+
+- **Uitleg over nieuwe versies.** In `docs/SELFHOST.md` stond dat Brievie een nieuwere versie meldt.
+  Dat klopte niet: Brievie zoekt nooit zelf naar een nieuwe versie. Er staat nu hoe je bericht krijgt
+  via GitHub.
+- **Uitleg over koppelingen.** `docs/PRIVACY.md` zegt nu wat er naar Paperless en naar een webhook
+  gaat. Naar Paperless gaat het hele bestand van de brief, dus ook een BSN dat op de pagina staat.
+
 ## [0.10.2] - 2026-12-27
 
 Een lek in de webinterface is gedicht. Gebruiken meer mensen dezelfde browser? Werk dan snel bij.

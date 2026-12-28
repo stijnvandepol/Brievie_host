@@ -17,7 +17,7 @@ This repository is the server and its web interface. The iOS app is
 [`Brievie_ios`](https://github.com/stijnvandepol/Brievie_ios). More at
 [brievie.com](https://brievie.com).
 
-**Status:** version 0.10.2 is in preparation. Released versions are tags `vX.Y.Z` with a
+**Status:** version 0.10.3 is in preparation. Released versions are tags `vX.Y.Z` with a
 published image; see [CHANGELOG.md](CHANGELOG.md). See
 [Project status](#project-status-and-roadmap) for what is not there yet.
 
@@ -42,7 +42,7 @@ itself; the installation code is in `docker compose logs brievie`. A Synology on
 the file with the parser container, `brievie-compose-parser.yml` (**Niet getest**,
 SELFHOST section 24b). The one quickstart, every step, the back-up folder, the scan folder,
 updating and restoring are in [docs/SELFHOST.md](docs/SELFHOST.md) section 24. An installation of 0.6.0 moves over with section 24a. An older one goes to 0.6.0
-first (`min_upgrade_from` of 0.10.2 is 0.6.0).
+first (`min_upgrade_from` of 0.10.3 is 0.6.0).
 
 ## What it does today
 
@@ -235,7 +235,9 @@ migrates; a refused update changes nothing and keeps the container up without se
 with the reason in `docker compose logs brievie`. Versions are tags `vX.Y.Z`; what changed
 is in [CHANGELOG.md](CHANGELOG.md), with **Voor je bijwerkt** first when a release asks
 something of you. If an update fails after a migration began, the log prints the way back
-(a restore of that back-up with the old version number). Nothing updates by itself. Details:
+(a restore of that back-up with the old version number). Nothing updates by itself, and Brievie
+does not look for new versions: watch this repository's releases (**Watch > Custom > Releases**)
+to hear of one. Details:
 [docs/SELFHOST.md](docs/SELFHOST.md), sections 21 and 24.
 
 ## Development
