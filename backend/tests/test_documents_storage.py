@@ -97,6 +97,19 @@ def test_a_directory_that_cannot_be_synced_does_not_fail_the_write(
     assert (tmp_path / "ws" / "doc" / "1.page").read_bytes() == b"x"
 
 
+def test_a_disk_error_on_the_directory_fails_the_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not a refusal: the disk is failing, so nobody may hear "stored"."""
+    steps = _watch_disk(monkeypatch, refuse=errno.EIO)
+
+    with pytest.raises(OSError, match="Input/output error") as raised:
+        FileSystemStorage(tmp_path).write("ws/doc/1.page", b"x")
+
+    assert raised.value.errno == errno.EIO
+    assert steps[-1] == "fsync directory doc"
+
+
 def test_a_file_that_cannot_be_synced_fails_the_write(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
