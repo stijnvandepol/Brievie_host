@@ -1,10 +1,13 @@
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import { type DragEvent, useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
-import { api, errorMessage } from "../api/client";
+import { ApiFailure, api, errorMessage } from "../api/client";
+import { meQuery } from "../api/queries";
+import { isSessionEnded } from "../api/session-expiry";
+import { queueDone, queueStarted } from "../upload-queues";
 import { DOCUMENT_TYPES, typeLabel } from "./document-table";
-import { Badge, CheckRow } from "./ui";
+import { Badge, CheckRow, MessageBar } from "./ui";
 
 /** Intake spec S 2: at most 50 files chosen at once, three requests at a time. */
 export const MAX_FILES = 50;
@@ -22,18 +25,33 @@ type OwnFields = {
 
 type Item = {
   key: string;
-  file: File;
+  name: string;
+  /** Null once the file is let go of (`unsent`): it must be chosen again. */
+  file: File | null;
   /** Kept on a retry: the server answers the same document for the same file. */
   clientId: string;
   own?: OwnFields;
   /** "Niet naar AI", as it was ticked when the file was added (kept on a retry). */
   neverToAi: boolean;
-  state: "waiting" | "busy" | "done" | "failed";
+  state: "waiting" | "busy" | "done" | "failed" | "unsent";
   message: string;
+};
+
+/** The files of one person that are still to go. Only that person's session may send them. */
+type Queue = {
+  waiting: Item[];
+  busy: number;
+  /** The session ended: nothing more is sent. */
+  ended: boolean;
+  /** The person is forgotten: nothing more is sent or shown. */
+  forgotten: boolean;
+  forget: () => void;
 };
 
 /** One file to the server; the server's own sentence when it refuses. */
 async function send(workspaceId: string, item: Item): Promise<void> {
+  const { file, name } = item;
+  if (!file) throw new Error("The file of this upload is gone");
   const metadata = JSON.stringify({
     client_id: item.clientId,
     ...(item.own ?? {}),
@@ -46,11 +64,11 @@ async function send(workspaceId: string, item: Item): Promise<void> {
     bodySerializer: () => {
       const form = new FormData();
       form.append("metadata", metadata);
-      form.append("file", item.file, item.file.name);
+      form.append("file", file, name);
       return form;
     },
   });
-  if (error !== undefined) throw error;
+  if (error !== undefined) throw new ApiFailure(error);
 }
 
 /**
@@ -66,8 +84,9 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
   const [ownOpen, setOwnOpen] = useState(false);
   const [neverToAi, setNeverToAi] = useState(false);
   const letters = useRef<HTMLInputElement>(null);
-  const running = useRef(0);
-  const queue = useRef<Item[]>([]);
+  /** Whose page this is: `WorkspaceOutlet` draws it afresh for another person. */
+  const owner = useRef(queryClient.getQueryData(meQuery.queryKey)?.id);
+  const queue = useRef<Queue | null>(null);
 
   if (role === "viewer") return null;
 
@@ -76,35 +95,89 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
       current.map((item) => (item.key === key ? { ...item, ...change } : item)),
     );
 
-  const pump = () => {
-    while (running.current < PARALLEL && queue.current.length > 0) {
-      const item = queue.current.shift() as Item;
-      running.current += 1;
-      update(item.key, { state: "busy", message: t`Bezig met uploaden…` });
-      send(workspaceId, item)
-        .then(() => {
-          update(item.key, {
-            state: "done",
-            message: item.own
-              ? t`Toegevoegd. Brievie leest het document nu.`
-              : t`Toegevoegd. Brievie leest de brief nu.`,
-          });
-          void queryClient.invalidateQueries({ queryKey: ["workspaces", workspaceId] });
-        })
-        .catch((error: unknown) =>
-          update(item.key, { state: "failed", message: errorMessage(error) }),
-        )
-        .finally(() => {
-          running.current -= 1;
-          pump();
-        });
+  /** The session is over: this file and the waiting ones are not sent, and not kept. */
+  const endQueue = (current: Queue, item: Item) => {
+    const left = new Set([item, ...current.waiting].map(({ key }) => key));
+    current.ended = true;
+    current.waiting = [];
+    setItems((all) =>
+      all.map((one) =>
+        left.has(one.key)
+          ? { ...one, file: null, state: "unsent", message: t`Niet geüpload.` }
+          : one,
+      ),
+    );
+  };
+
+  const upload = async (current: Queue, item: Item) => {
+    try {
+      // Asked before every file: somebody else can have signed in, also in another tab, and
+      // the file would go along with their session.
+      const user = await queryClient.fetchQuery({ ...meQuery, staleTime: 0 });
+      if (current.forgotten) return;
+      if (user && user.id !== owner.current) {
+        current.forget();
+        return;
+      }
+      if (!user || current.ended) {
+        endQueue(current, item);
+        return;
+      }
+      await send(workspaceId, item);
+      if (current.forgotten) return;
+      update(item.key, {
+        state: "done",
+        message: item.own
+          ? t`Toegevoegd. Brievie leest het document nu.`
+          : t`Toegevoegd. Brievie leest de brief nu.`,
+      });
+      void queryClient.invalidateQueries({ queryKey: ["workspaces", workspaceId] });
+    } catch (error) {
+      if (current.forgotten) return;
+      if (isSessionEnded(error)) endQueue(current, item);
+      else update(item.key, { state: "failed", message: errorMessage(error) });
     }
   };
 
+  const pump = (current: Queue) => {
+    while (current.busy < PARALLEL && current.waiting.length > 0) {
+      const item = current.waiting.shift() as Item;
+      current.busy += 1;
+      update(item.key, { state: "busy", message: t`Bezig met uploaden…` });
+      void upload(current, item).finally(() => {
+        current.busy -= 1;
+        pump(current);
+        if (current.busy === 0) queueDone(current.forget);
+      });
+    }
+  };
+
+  const enqueue = (added: Item[]) => {
+    let current = queue.current;
+    if (!current || current.ended || current.forgotten) {
+      const fresh: Queue = {
+        waiting: [],
+        busy: 0,
+        ended: false,
+        forgotten: false,
+        forget: () => {
+          fresh.forgotten = true;
+          fresh.waiting = [];
+          setItems([]);
+        },
+      };
+      current = fresh;
+      queue.current = fresh;
+    }
+    queueStarted(current.forget);
+    current.waiting.push(...added);
+    pump(current);
+  };
+
   const start = (added: Item[]) => {
-    setItems((current) => [...current, ...added]);
-    queue.current.push(...added);
-    pump();
+    // Files are chosen again: what was not uploaded before is no longer news.
+    setItems((all) => [...all.filter((item) => item.state !== "unsent"), ...added]);
+    enqueue(added);
   };
 
   const addFiles = (files: File[], own?: OwnFields) => {
@@ -117,6 +190,7 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
     start(
       files.map((file) => ({
         key: crypto.randomUUID(),
+        name: file.name,
         file,
         clientId: crypto.randomUUID(),
         own,
@@ -131,8 +205,7 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
   const retry = (item: Item) => {
     const again = { ...item, state: "waiting" as const, message: t`Wacht…` };
     update(item.key, again);
-    queue.current.push(again);
-    pump();
+    enqueue([again]);
   };
 
   const onDrop = (event: DragEvent<HTMLElement>) => {
@@ -140,6 +213,8 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
     setDragging(false);
     addFiles([...event.dataTransfer.files]);
   };
+
+  const unsent = items.filter((item) => item.state === "unsent").length;
 
   return (
     <section
@@ -197,11 +272,22 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
           {refusal}
         </p>
       ) : null}
+      {unsent > 0 ? (
+        <MessageBar intent="warning" role="alert">
+          <p>
+            {plural(unsent, {
+              one: "Je bent niet meer ingelogd. # bestand is niet geüpload. Log opnieuw in en kies het opnieuw.",
+              other:
+                "Je bent niet meer ingelogd. # bestanden zijn niet geüpload. Log opnieuw in en kies ze opnieuw.",
+            })}
+          </p>
+        </MessageBar>
+      ) : null}
       {items.length > 0 ? (
         <ul className="upload-list" aria-label={t`Bestanden`}>
           {items.map((item) => (
             <li key={item.key}>
-              <span className="upload-name">{item.file.name}</span>{" "}
+              <span className="upload-name">{item.name}</span>{" "}
               {item.neverToAi ? <Badge icon="shield">{t`Niet naar AI`}</Badge> : null}{" "}
               <span role={item.state === "failed" ? "alert" : "status"}>{item.message}</span>
               {item.state === "failed" ? (

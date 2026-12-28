@@ -4,6 +4,7 @@ import { clearDismissed } from "../duplicate-notice";
 import { clearLetterGone } from "../lost-letter";
 import { resetSearch } from "../search-term";
 import { clearUndo } from "../undo-trash";
+import { clearUploads } from "../upload-queues";
 import { dropLateAnswers } from "./client";
 import { meQuery, setupStatusQuery } from "./queries";
 import type { components } from "./schema";
@@ -20,6 +21,7 @@ const lastPerson = new WeakMap<QueryClient, string>();
 /** What is kept of a person outside the query cache, and the answers still on their way. */
 function forgetTheRest(queryClient: QueryClient): void {
   dropLateAnswers();
+  clearUploads();
   queryClient.getMutationCache().clear();
   resetSearch();
   clearUndo();

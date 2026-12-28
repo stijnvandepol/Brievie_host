@@ -92,6 +92,11 @@ de AI op pauze.
   het logboek stond dan welke brieven thuisbleven, ook brieven die de beheerder niet mag zien. Dit kon
   in 0.10.0, 0.10.1 en 0.10.2. Dat een brief niet verstuurd is, staat er nu alleen nog voor een beheerder die
   de brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds.
+- **Je bestanden gaan niet meer mee onder de naam van iemand anders.** Voegde je veel bestanden
+  tegelijk toe en logde iemand anders intussen in dezelfde browser in? Dan werden de bestanden die nog
+  wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.2 en eerder. Nu kijkt Brievie
+  voor elk bestand wie er is ingelogd, en stopt als jij dat niet meer bent. Is je sessie verlopen en
+  staat de pagina nog open? Dan zie je hoeveel bestanden je opnieuw moet kiezen.
 
 ## [0.10.2] - 2026-12-27
 

@@ -435,6 +435,10 @@ msgstr "{total, plural, one {# gegeven was een code.} other {# gegevens waren ee
 msgid "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
 msgstr "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
 
+#: src/components/upload-documents.tsx
+msgid "{unsent, plural, one {Je bent niet meer ingelogd. # bestand is niet geüpload. Log opnieuw in en kies het opnieuw.} other {Je bent niet meer ingelogd. # bestanden zijn niet geüpload. Log opnieuw in en kies ze opnieuw.}}"
+msgstr "{unsent, plural, one {Je bent niet meer ingelogd. # bestand is niet geüpload. Log opnieuw in en kies het opnieuw.} other {Je bent niet meer ingelogd. # bestanden zijn niet geüpload. Log opnieuw in en kies ze opnieuw.}}"
+
 #: src/routes/integrations.tsx
 msgid "{waiting, plural, one {# brief wacht} other {# brieven wachten}}"
 msgstr "{waiting, plural, one {# brief wacht} other {# brieven wachten}}"
@@ -5558,6 +5562,10 @@ msgstr "Niet actief"
 #: src/routes/server-external-access.tsx
 msgid "Niet elke serverbeheerder heeft tweestapsverificatie aan. Wie het niet aan heeft, kan van buiten niet inloggen op de webinterface. Zet het thuis aan onder Account, Beveiliging."
 msgstr "Niet elke serverbeheerder heeft tweestapsverificatie aan. Wie het niet aan heeft, kan van buiten niet inloggen op de webinterface. Zet het thuis aan onder Account, Beveiliging."
+
+#: src/components/upload-documents.tsx
+msgid "Niet geüpload."
+msgstr "Niet geüpload."
 
 #: src/routes/server-external-access.tsx
 msgid "niet ingesteld"
