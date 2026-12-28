@@ -163,12 +163,44 @@ One thing can still be worked out: when the workspace's log names a letter (it w
 for example) and the send log has no row of it, it was kept home, or read while the AI was off.
 
 
+### Integrations (Koppelingen: Paperless-ngx and webhook)
+
+This is separate from the AI setting: with AI `off`, a letter can still leave through an
+integration. There is none until an administrator adds one (**Instellingen → Koppelingen**) and
+agrees to its exact address; another address asks again. The address can be on your own network or
+on the internet: Brievie sends to what the administrator typed (`http://` only to a private
+address, after a tick).
+
+| Integration | What is sent to that address |
+|---|---|
+| Paperless-ngx | **The whole file of the letter**: the original, or a PDF of its pages. So everything on the page goes, **a readable BSN too**. With it: a title (sender and date, or the title of an own document), the letter's date, the sender, the type, the names of its labels and a tag (`brievie`), and a file name with the letter's id. A BSN is masked in the title and the sender only. Not the recognised text, the summary, the tasks or the persons |
+| Webhook | A signed message with ids (of the delivery, the workspace and the letter), the time and a link to the letter, which holds your server's address. No sender, type or content. The link opens only for somebody who signs in and may read the letter |
+
+- **When a letter goes.** To Paperless when a member presses "Naar Paperless" on a letter; to either
+  one when a rule with "Versturen naar" applies to a letter that is confirmed. A rule never sends a
+  private letter, and does not send one that the autopilot confirmed unless somebody runs the rule by
+  hand. A member can send a private letter to Paperless, after an extra confirmation.
+- **Other calls.** Before a file goes, Brievie asks Paperless whether it has that file (by its
+  SHA-256) and looks up the names of the sender, the type and the labels, which it adds when they are
+  missing. After it, Brievie asks whether the file was processed. "Test" sends a webhook a message
+  with the id of the workspace only, and asks Paperless one question without a letter.
+- **Stopping.** Remove the integration: the agreement ends and letters that still wait are not sent.
+  **What was sent stays there.** Deleting a letter in Brievie, also for good, does not delete the copy
+  in Paperless: remove it there. Whoever may look in Paperless sees it, whatever Brievie's own
+  settings say.
+- **What Brievie keeps.** The address (not encrypted) and the key or secret (sealed with the
+  workspace key). A history of agreements: who, when, the host, the port and a hash of the address. The
+  workspace's log says that an integration was added, changed, agreed to or removed, and that a member
+  sent a letter, with ids and the kind only. The letter's own history says where it was sent, also
+  by a rule. A row per delivery (when, whether it went, an error code) is removed 30 days after it
+  is done. The server's log holds ids and codes, never an address, a name, a key or a letter.
+
 Reading an uploaded file happens on the server itself: its pages are drawn with PDFium
 and its text read with Tesseract from those pictures, both inside the Brievie image. A
 PDF's own hidden text is not used: only what the page shows is read, and a letter from a
 PDF is never confirmed by the autopilot on its own. Nothing of the file leaves the server
 for that; only the text, BSN-masked, goes to an AI service, and only
-with recorded consent, exactly as for a scan from the app. A photo's EXIF data (such as
+with recorded consent, exactly as for a scan from the app. (Paperless gets the file itself, above.) A photo's EXIF data (such as
 the place it was taken) is not kept in the pages; the original keeps it, as you sent it.
 
 ## Consent for AI
@@ -324,7 +356,7 @@ an export or a session is an id only. Never a letter's content, a token or a pas
   appointed, invitations made, withdrawn and accepted, roles, removals and leaving,
   workspace settings (AI settings too), rules made and changed, labels and persons
   deleted, exports made and
-  downloaded.
+  downloaded, integrations added, changed, agreed to and removed, and letters a member sent to one.
 - **Who reads it.** Admins read their workspace's log; server admins read the server's.
   Members and viewers cannot, and a phone cannot (only a web session can). The CSV file
   holds what the screen holds: the address too.
