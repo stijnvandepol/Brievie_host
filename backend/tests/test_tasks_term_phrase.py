@@ -28,6 +28,17 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
         ("Betaal voor eind december.", "voor eind december"),
         ("Reageer binnen 48 uur.", "binnen 48 uur"),
         ("Geen datum hier.", ""),
+        # Not the minutes of a clock time.
+        ("Wij bellen om 10.00 uur na het overleg. Reageer uiterlijk vrijdag.", "uiterlijk vrijdag"),
+        ("Wij bellen om 10.00 uur na het overleg.", ""),
+        ("Conditie:14 dagen netto.", "14 dagen netto"),
+        # A weak term only when there is no other.
+        (
+            "U krijgt over twee weken bericht. Stuur het formulier terug vóór 1 december.",
+            "vóór 1 december",
+        ),
+        ("U krijgt over twee weken bericht.", "over twee weken bericht"),
+        ("Betaal bin-\nnen 14 dagen.", "binnen 14 dagen"),
         # They stop the autopilot, but hold no date to fill in.
         ("Stuur het per omgaande terug.", ""),
         ("Bel voor een afspraak.", ""),
@@ -63,18 +74,22 @@ def test_term_phrase_masks_a_bsn() -> None:
         "binnenkort",
         "voor 1.500 euro",
         "tot slot",
+        "per omgaande",
+        "uw afspraak",
+        "over twee weken",
     ],
 )
-def test_term_phrase_agrees_with_mentions_term(text: str) -> None:
-    assert bool(term_phrase(text)) == mentions_term(text)
+def test_a_term_phrase_implies_a_term(text: str) -> None:
+    # Not the other way round: "per omgaande" is a term for the autopilot, without a date.
+    assert mentions_term(text) or not term_phrase(text)
 
 
-def test_term_phrase_agrees_on_the_trial_letters() -> None:
+def test_a_term_phrase_implies_a_term_on_the_trial_letters() -> None:
     letters: dict[str, str] = json.loads((FIXTURES / "trial_letters.json").read_text())
     for number, text in letters.items():
         if number.startswith("_"):
             continue
-        assert bool(term_phrase(text)) == mentions_term(text), number
+        assert mentions_term(text) or not term_phrase(text), number
 
 
 def _seconds(text: str) -> float:

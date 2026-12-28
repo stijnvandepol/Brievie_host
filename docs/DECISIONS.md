@@ -7564,13 +7564,23 @@ was lost. The notice already promised that such a letter waits; its text and ver
   dated tasks only it must be a term: a day after a term word, or any day in a letter that names an
   appointment. "Per 1 januari wijzigt ons tarief" beside a dated payment does not stop it.
 - **A date without a year** that passed at most 120 days ago is that day ("uw brief van 2 november");
-  any other is read as the next one.
+  any other is read as the next one, except after "uw brief van" and the like: that day was.
+- **A term counts from the day after the letter's date**, not from today: a letter that waited may hold
+  one that has passed. The letter's own date does not count; in a table it often follows "Vervaldatum".
 - **`term_phrase` quotes the new terms too** ("Datum nodig"), not a demand to act at once or an
-  appointment: those hold no date to fill in.
+  appointment: those hold no date to fill in. "Over twee weken" and "voor vrijdag" only when the letter
+  names no other term.
 - **Known costs.** These wait now, also with a correctly dated payment: an invoice that says "binnen 14
   dagen" beside its printed due date or has a period "t/m" a day ahead, "over 12 maanden", "u heeft 2
   jaar garantie", "al 25 jaar voor u", and "zo snel mogelijk" about the sender. Without a dated task also
   "bel voor een afspraak" and a day ahead that asks nothing.
-- **Known misses.** "Voor vrijdag" (also "for Friday"), "volgende week", "voor morgen", "kom maandag", "na
-  14 dagen" and "niet langer dan 14 dagen"; a day ahead without a term word beside a dated task; two
-  duties on one day of which the AI found one.
+- **Known misses.** Of 128 hard sentences written to break it, 36 still confirm without a task and 59 beside
+  a dated payment (97 and 128 before). By class:
+  - a bare period: "ligt zes weken ter inzage", "de opzegtijd is een maand", "na acht weken verhoogd";
+  - an event instead of a day: "voor de kerstvakantie", "voor de ingangsdatum", "tot het nieuwe jaar";
+  - vague words: "tijdig", "eerstdaags", "binnen korte tijd", "betaal nu";
+  - a form of a date that is not read: "15/1", "15-01 09:45", "geldig tot 01/2027", "de vijftiende
+    januari", "in januari";
+  - damage by OCR: "b1nnen", "binnen14", "15 januarl", "15-O1-2027";
+  - beside a dated payment also every day ahead without a term word ("wij schrijven het rond 28 november
+    af", "verwacht op 15 januari"), and two duties on one day of which the AI found one.

@@ -1,6 +1,8 @@
 """The pure decision to confirm a letter on its own: one test per guard rail."""
 
 import copy
+import re
+import sys
 from collections.abc import Callable
 from datetime import date
 
@@ -8,7 +10,7 @@ import pytest
 
 from apps.documents.models import Document
 from apps.documents.schemas import ConfirmIn
-from apps.pipeline.autopilot import _dates_ahead, decide_confirmation, mentions_term
+from apps.pipeline.autopilot import _dates_ahead, _readable, decide_confirmation, mentions_term
 from apps.pipeline.schema import ExtractionPayload
 from apps.pipeline.validation import validate
 from apps.tasks.models import Task
@@ -389,6 +391,31 @@ def test_one_action_without_a_deadline_among_dated_ones_stays_a_proposal() -> No
         "as soon as possible",
         "your appointment",
         "the hearing",
+        "voor vrijdag",
+        "tegen vrijdag",
+        "dinsdagochtend",
+        "zaterdag tussen 10 en 12",
+        "maandag tussen 9 en 12 uur",
+        "donderdag, 19.30 uur",
+        "komende donderdag om tien uur",
+        "woensdagmiddag om kwart over twee",
+        "volgende week",
+        "deze week nog",
+        "U moet zich morgen melden",
+        "Doe dit vandaag",
+        "niet langer dan 14 dagen",
+        "per ommegaande",
+        "vóór of op vrijdag",
+        "tussen nu en de zomer",
+        "vòòr 15 januari",
+        "bin-\nnen 14 dagen",
+        "binnen 14 da-\r\n  gen",
+        "due on Friday",
+        "due upon receipt",
+        "by next Friday",
+        "by Jan 15",
+        "by close of business",
+        "on Tuesday at 10 am",
     ],
 )
 def test_mentions_term_finds_a_term(phrase: str) -> None:
@@ -405,7 +432,6 @@ def test_mentions_term_finds_a_term(phrase: str) -> None:
         "voor 5 personen",
         "tot ziens",
         "voor 2026 geldt",
-        "voor vrijdag",
         "30 dagen geleden",
         "voor 1.500 euro",
         "voor 12,50 euro",
@@ -425,6 +451,10 @@ def test_mentions_term_finds_a_term(phrase: str) -> None:
         "om 12,50 euro",
         "looking forward to hearing from you",
         "3 maanden gratis",
+        "goede morgen",
+        "'s morgens",
+        "maandag van 9 uur",
+        "wij zijn op vrijdag gesloten",
     ],
 )
 def test_mentions_term_ignores_ordinary_words(phrase: str) -> None:
@@ -484,6 +514,27 @@ def _pays_15_january(raw: dict[str, object]) -> None:
         (None, "Betaal vóór 1 december 2026. De zitting is op 14 januari 2027."),
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk vrijdag."),
         (None, "Betaal vóór 1 december 2026. Stuur het formulier per omgaande terug."),
+        # Between the term word and its day: a stop, a clock time, other small words.
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk a.s. vrijdag 18 december 2026."),
+        (None, "Betaal vóór 1 december 2026. Uiterlijk vóór 10.00 uur op 15 december 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk om 10 uur op 15 december."),
+        (None, "Betaal vóór 1 december 2026. Reageer vóór of op 15 december."),
+        (None, "Betaal vóór 1 december 2026. Reageer tussen nu en 15 december."),
+        (None, "Betaal vóór 1 december 2026. Reageer vòòr 15 januari."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiter-\nlijk 15 januari."),
+        (None, "Betaal vóór 1 december 2026. Your form is due on 15 January."),
+        (None, "Betaal vóór 1 december 2026. Reply no later than 01/15/2027."),
+        (None, "Betaal vóór 1 december 2026. Please reply by Jan 15."),
+        (None, "Betaal vóór 1 december 2026. Please reply by 15 Oct 2027."),
+        (None, "Betaal vóór 1 december 2026. Stuur het formulier voor vrijdag."),
+        # A term that passed between the letter's date and today.
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 10 november 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 10 november."),
+        (None, "Betaal vóór 1 december 2026. Reageer vóór 10-11."),
+        # A letter that is no "i" or "s" in a month name.
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 15 apr\u0131l 2027."),
+        (_no_actions, "Wij verwachten u op 15 augu\u017ftus 2027."),
+        (_no_actions, "Wij verwachten u op 15 APR\u0130L 2027."),
     ],
 )
 def test_a_term_that_is_no_task_keeps_the_letter_a_proposal(
@@ -509,6 +560,15 @@ def test_a_term_that_is_no_task_keeps_the_letter_a_proposal(
         (None, "Betaal vóór 1 december 2026. Per 1 januari 2027 wijzigt ons tarief."),
         # A term that has passed needs no task beside the one that runs.
         (None, "U kon tot 1 november 2026 reageren. Betaal vóór 1 december 2026."),
+        # The letter's own date right after a term word, as in the heads of a table.
+        (
+            None,
+            "Datum Vervaldatum\n3 november 2026 1 december 2026\nBetaal vóór 1 december 2026.",
+        ),
+        # A date without a year in a reference is never ahead, however long ago it was.
+        (_no_actions, "Dit is het antwoord op uw aanvraag van 12 juni."),
+        (_no_actions, "Dit is het antwoord op uw brief van 12 maart."),
+        (_no_actions, "Bedankt voor uw schrijven van 5 mei en uw bericht van 6 mei."),
         # An appointment that has been, and the date of the letter itself.
         (None, "Datum: 14 november 2026. Afspraak: 2 november. Betaal vóór 1 december 2026."),
     ],
@@ -532,6 +592,14 @@ def test_two_terms_with_a_day_need_a_task_for_each_day() -> None:
     assert build(second("2026-12-15", "uiterlijk 15 december 2026"), text=text) is not None
     # Two tasks, but both for the first day: the second term is still lost.
     assert build(second("2026-12-01", "vóór 1 december 2026"), text=text) is None
+
+
+def test_no_letter_a_month_pattern_accepts_is_unknown_to_the_reader() -> None:
+    # `re.IGNORECASE` takes some other letters for ASCII ones; a month name spelled with one
+    # would be matched and then not found.
+    everything = "".join(chr(n) for n in range(128, sys.maxunicode + 1) if not 0xD800 <= n < 0xE000)
+    for letter in re.findall("[a-z]", everything, re.IGNORECASE):
+        assert _readable(letter).isascii(), hex(ord(letter))
 
 
 NO_TERM_TEXT = (
@@ -700,6 +768,13 @@ def test_a_description_over_the_limit_stays_a_proposal() -> None:
         "1 december 20" * 20_000,
         "1-12-20" * 25_000,
         "december 1, " * 20_000,
+        "uiterlijk a.s. a.s. a.s. 1-12-2027 " * 6_000,
+        "uiterlijk 10.00 uur " * 10_000 + "1 december 2027",
+        "vrijdag om vrijdag, " * 10_000,
+        "komende op " * 20_000,
+        "a-\n" * 70_000,
+        "a-" + " " * 200_000 + "a",
+        "uw brief van 12 juni " * 10_000,
         "uiterlijk " * 6 + "a" * 100_000,
     ],
 )
@@ -713,7 +788,7 @@ def test_the_term_checks_stay_fast_on_long_text(text: str) -> None:
     long_letter = TEXT + "\n" + text[:100_000]
     started = time.monotonic()
     build(text=long_letter)
-    _dates_ahead(long_letter, TODAY)
+    _dates_ahead(long_letter, TODAY, date(2026, 11, 3))
     assert time.monotonic() - started < 2.0
 
 
