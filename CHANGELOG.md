@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.10.3] - 2026-12-29
+
+Een lek in het verzendlogboek van de AI is gedicht. Gebruik je AI met meer mensen? Werk dan snel bij.
+Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
+
 ### Beveiliging
 
 - **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Dit kon in 0.10.0,
