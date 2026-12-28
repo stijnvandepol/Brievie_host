@@ -2,7 +2,8 @@
 
 A suspected leak, a lost phone, a lost master key or a restore. Commands are typed in the folder
 of your compose file; the background is in [SELFHOST.md](SELFHOST.md), section numbers below.
-The words in **bold** are those of the Dutch interface. A start that is refused or a container
+The words in **bold** are those of the Dutch interface (the page **AI en privacy** is
+called **AI** up to and including 0.10.2). A start that is refused or a container
 that seems stuck is not handled here: SELFHOST sections 21, 22 and 24.
 
 Brievie cannot be reached by its maker: nobody else knows whether your installation is affected,
