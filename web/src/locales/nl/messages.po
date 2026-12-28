@@ -2928,6 +2928,7 @@ msgid "Dit wachtwoord is te kort. Gebruik minstens {PASSWORD_MIN} tekens."
 msgstr "Dit wachtwoord is te kort. Gebruik minstens {PASSWORD_MIN} tekens."
 
 #: src/components/audit-codes.ts
+#: src/routes/document.tsx
 msgid "Document"
 msgstr "Document"
 
@@ -6376,6 +6377,7 @@ msgstr "Personen op Nooit naar AI"
 
 #: src/components/audit-codes.ts
 #: src/components/audit-table.tsx
+#: src/routes/people-detail.tsx
 #: src/routes/rule-editor.tsx
 #: src/routes/search.tsx
 msgid "Persoon"

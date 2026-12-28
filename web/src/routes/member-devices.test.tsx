@@ -40,6 +40,7 @@ describe("a member's devices and sessions", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "Apparaten en sessies van Bram" }),
     ).toBeInTheDocument();
+    expect(document.title).toBe("Apparaten en sessies - Brievie");
     expect(await screen.findByRole("rowheader", { name: "iPhone van Bram" })).toBeInTheDocument();
     expect(screen.getByText("1.0.0")).toBeInTheDocument();
     expect(

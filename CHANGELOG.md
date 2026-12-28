@@ -97,6 +97,10 @@ de AI op pauze.
   wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.2 en eerder. Nu kijkt Brievie
   voor elk bestand wie er is ingelogd, en stopt als jij dat niet meer bent. Is je sessie verlopen en
   staat de pagina nog open? Dan zie je hoeveel bestanden je opnieuw moet kiezen.
+- **Geen afzender of naam meer in de titel van het tabblad.** Een browser bewaart die titel in de
+  geschiedenis, ook nadat je bent uitgelogd. Bij een brief staat er nu "Brief", bij een eigen document
+  "Document" en bij een persoon "Persoon". Op de pagina zelf zie je de afzender of naam nog wel. Titels
+  die al in je geschiedenis staan, blijven daar tot je die wist.
 
 ## [0.10.2] - 2026-12-27
 

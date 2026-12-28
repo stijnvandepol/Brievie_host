@@ -42,7 +42,8 @@ export function PageTitleSuffix({ value, children }: { value: string; children: 
   return <TitleSuffix.Provider value={value}>{children}</TitleSuffix.Provider>;
 }
 
-/** Every page gets its own title (WCAG 2.4.2). */
+/** Every page gets its own title (WCAG 2.4.2). It says what kind of page it is, never whose
+ * or about whom: the browser keeps titles in its history after signing out. */
 export function usePageTitle(title: string) {
   const suffix = useContext(TitleSuffix);
   useEffect(() => {
