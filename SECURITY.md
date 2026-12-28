@@ -20,15 +20,55 @@ a fix is released. There is no bug bounty.
 
 ## Supported versions
 
-Fixes go into the latest release (until the first release: the `main` branch). Older
-versions get no separate fixes: update to the latest one by changing the version in your compose file (docs/SELFHOST.md, section 24).
+| Version | Security fixes |
+| --- | --- |
+| The latest release | Yes |
+| Any older release | No: update |
+
+Brievie is at 0.x. There are no fixes for older versions and no long-term support branch: a
+fix arrives as a new release with a new version number, for example 0.10.2. Update by changing
+the version in the `image:` line of your compose file
+([docs/SELFHOST.md](docs/SELFHOST.md), section 21). An installation older than the release's
+`min_upgrade_from` (`deploy/release.json`) first updates to that version.
+
 Releases are git tags `vX.Y.Z`, listed in `CHANGELOG.md`; a release that fixes a
 vulnerability says so under **Beveiliging**.
 
+## How you hear of a fix
+
+Brievie does not update itself, does not check for new versions and sends you no message about
+one. Follow the releases yourself:
+
+- on GitHub: **Watch**, then **Custom**, then **Releases** on this repository, or
+- with a feed reader: <https://github.com/stijnvandepol/Brievie_host/releases.atom>.
+
+## Verifying an image
+
+Not needed to run Brievie. The release workflow attests each published image: its build
+provenance and its SBOM. With the [GitHub CLI](https://cli.github.com/), signed in
+(`gh auth login`), and the version you use in place of `X.Y.Z`:
+
+```sh
+gh attestation verify oci://ghcr.io/stijnvandepol/brievie:X.Y.Z --owner stijnvandepol
+gh attestation verify oci://ghcr.io/stijnvandepol/brievie:X.Y.Z --owner stijnvandepol \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+The command exits with an error when it cannot verify; then do not install that image, and
+report it as described above.
+
+A version tag names an image; a digest is the image. Each
+[GitHub release](https://github.com/stijnvandepol/Brievie_host/releases) attaches
+`brievie-compose.digest.yml` and `brievie-compose-parser.digest.yml` (the compose files with the
+image pinned by digest) and `brievie-X.Y.Z.spdx.json`, the SBOM of the amd64 image.
+
+A successful check says that the image was built by this repository's workflow. It does not say
+that the software has no faults, or that no account involved was ever taken over.
+
 ## Scope
 
-In scope: the server in `Brievie_host`, the iOS app in `Brievie_ios`, the install script
-on brievie.com.
+In scope: the server and web interface in `Brievie_host`, the iOS app in `Brievie_ios`, and
+the compose files that the releases and brievie.com publish.
 
 Out of scope: problems that need an attacker who already is administrator of the server
 or has the master key, and the AI service or other third parties a user chose to
