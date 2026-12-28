@@ -22,6 +22,8 @@ function sentence(problem: NonNullable<BackupProblem>, lastSuccess: string | nul
       return t`Brievie maakt geen back-ups, omdat er nog geen plek voor is gekozen.`;
     case "invalid":
       return t`Brievie maakt geen back-ups, want de instellingen voor de back-up kloppen niet.`;
+    case "not_ready":
+      return t`De back-upmap is niet klaar: misschien is de schijf niet aangesloten.`;
     case "late": {
       const date = lastSuccess ? day.format(new Date(lastSuccess)) : "";
       return t`De back-up is te laat: de laatste gelukte is van ${date}.`;
@@ -34,8 +36,9 @@ function sentence(problem: NonNullable<BackupProblem>, lastSuccess: string | nul
 }
 
 /**
- * For a server admin (the shell draws it for nobody else): the back-up is missing, late or
- * failed, on every page. Only "no back-up is set up" can be hidden, for this browser session:
+ * For a server admin (the shell draws it for nobody else): the back-up is missing, not ready,
+ * late or failed, on every page but the back-up page. Only "no back-up is set up" can be
+ * hidden, for this browser session:
  * that can be a choice, the rest never is. A status that cannot be read says nothing.
  */
 export function BackupWarning({ userId }: { userId: string }) {

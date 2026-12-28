@@ -60,7 +60,7 @@ function BackupPage() {
   const configured =
     found !== undefined && (found.destination === "folder" || found.destination === "remote");
   return (
-    <Shell>
+    <Shell backupPage>
       <PageHeader
         title={t`Back-up`}
         description={t`Hoe het staat met de back-up van deze server. Elke nacht maakt Brievie vanzelf een back-up zodra er een bestemming is ingesteld.`}

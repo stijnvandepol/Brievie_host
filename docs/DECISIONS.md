@@ -7550,14 +7550,16 @@ Supersedes: "the whole log is still theirs" (part A, above) and "the send log is
 - A rule "contains X, put on person Me" still lets an administrator read new letters of others that are
   not private. That is what the rule does, not the log.
 
-## 2026-12-29: A back-up warning on every page
+## 2026-12-29: A back-up warning on every page but its own
 
 - **For server admins only, from `getBackupStatus` as it is** (audit 28-12, 03 B2). No new field:
   `web/src/backup-warning.ts` derives the problem. A member's browser never asks. Asked again
   every 5 minutes, not on every page change; a status that cannot be read shows nothing.
 - **Only "no destination" can be hidden, for the browser session** (`sessionStorage`, a user id only,
-  cleared at sign-out): a home user may choose to have none. Late, failed and contradicting
-  settings are never a choice.
+  cleared at sign-out): a home user may choose to have none. Late, failed, a folder
+  that is not ready and contradicting settings are never a choice.
+- **A folder that is not ready goes before late and failed**: it is their cause. "No back-up has
+  succeeded yet" stays away while the first one is running.
 - **The recovery sheet has a line to write the folder on.** The container sees that `/backup` is a
   mount, not which folder of the host it is; `BRIEVIE_BACKUP_DIR_HOST` still prints it.
 - **`manage backup --check` is out of SELFHOST.** The one-off queues the run for the keeper, which is

@@ -31,6 +31,18 @@ describe("backupProblem", () => {
       "failed",
     ],
     ["no back-up made yet", { ...good, late: true, last_success_at: null }, "never"],
+    [
+      "a first back-up that is running",
+      { ...good, late: true, last_success_at: null, running: true },
+      null,
+    ],
+    ["a late back-up while one is running", { ...good, late: true, running: true }, "late"],
+    ["a folder that is not ready", { ...good, destination_ready: false }, "not_ready"],
+    [
+      "a folder that is not ready, before what follows from it",
+      { ...good, ...failed, late: true, destination_ready: false },
+      "not_ready",
+    ],
   ])("%s", (_name, status, problem) => {
     expect(backupProblem(status)).toBe(problem);
   });

@@ -3,18 +3,20 @@ import type { components } from "./api/schema";
 type BackupStatus = components["schemas"]["BackupStatusOut"];
 
 /** What is wrong with the back-up, the most serious first; null when nothing is. */
-export type BackupProblem = "none" | "invalid" | "late" | "failed" | "never" | null;
+export type BackupProblem = "none" | "invalid" | "not_ready" | "late" | "failed" | "never" | null;
 
 /**
  * Pure. The server says `late` also when no back-up ever succeeded, which needs another
- * sentence (`never`), and gives a failure only when it is newer than the last success.
+ * sentence (`never`; not while the first one is being made), and gives a failure only when it is
+ * newer than the last success. A folder that is not ready explains the rest, so it goes first.
  */
 export function backupProblem(status: BackupStatus): BackupProblem {
   if (status.destination === "none") return "none";
   if (status.destination === "invalid") return "invalid";
+  if (status.destination_ready === false) return "not_ready";
   if (status.late && status.last_success_at) return "late";
   if (status.last_failure_at) return "failed";
-  return status.late ? "never" : null;
+  return status.late && !status.running ? "never" : null;
 }
 
 /**

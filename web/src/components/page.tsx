@@ -547,6 +547,7 @@ export function Shell({
   workspace,
   allNotices = false,
   factorPage = false,
+  backupPage = false,
 }: {
   children: ReactNode;
   workspace?: NavWorkspace;
@@ -554,6 +555,8 @@ export function Shell({
   allNotices?: boolean;
   /** The page of the user's own two-step verification: it says itself by when. */
   factorPage?: boolean;
+  /** The page of the server's back-up: it says itself what is wrong. */
+  backupPage?: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -656,7 +659,9 @@ export function Shell({
               skip={factorPage || me?.second_factor_due ? FACTOR_REMINDER : NO_CODES}
             />
             {me?.is_server_admin ? <ServerClockWarning /> : null}
-            {me?.is_server_admin ? <BackupWarning key={me.id} userId={me.id} /> : null}
+            {me?.is_server_admin && !backupPage ? (
+              <BackupWarning key={me.id} userId={me.id} />
+            ) : null}
             <UnsentUploads />
             {workspace ? <UndoBar workspaceId={workspace.id} /> : null}
             {children}

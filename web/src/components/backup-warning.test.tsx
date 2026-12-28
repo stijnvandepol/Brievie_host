@@ -38,6 +38,11 @@ describe("the back-up warning on every page", () => {
   it.each([
     ["no destination", none, NO_BACKUP],
     ["contradicting settings", { ...none, destination: "invalid" }, /instellingen .* kloppen niet/],
+    [
+      "a folder that is not ready",
+      { ...quiet, destination_ready: false },
+      /De back-upmap is niet klaar: misschien is de schijf niet aangesloten/,
+    ],
     ["a late back-up", { ...quiet, late: true }, /te laat: de laatste gelukte is van 23 november/],
     [
       "a failed back-up",
@@ -65,6 +70,13 @@ describe("the back-up warning on every page", () => {
       expect(queryClient.getQueryState(["server", "backup-status"])?.status).toBe("success"),
     );
     expect(asked.times).toBe(1);
+    expect(screen.queryByRole("link", LINK)).not.toBeInTheDocument();
+  });
+
+  it("is not on the back-up page, which says it itself", async () => {
+    signedIn(true, () => HttpResponse.json(none));
+    renderApp("/server/back-up");
+    expect(await screen.findByText(/Er is nog geen back-up ingesteld/)).toBeInTheDocument();
     expect(screen.queryByRole("link", LINK)).not.toBeInTheDocument();
   });
 
@@ -124,7 +136,7 @@ describe("the back-up warning on every page", () => {
     expect(asked.times).toBe(1);
   });
 
-  it("cannot be hidden when the back-up is late or failed, also after hiding the other", async () => {
+  it("cannot be hidden when the back-up is late, failed or not ready, also after hiding the other", async () => {
     let status: object = none;
     signedIn(true, () => HttpResponse.json(status));
     const u = userEvent.setup();
@@ -133,6 +145,7 @@ describe("the back-up warning on every page", () => {
     for (const next of [
       { ...quiet, late: true },
       { ...quiet, last_failure_at: "2026-11-24T12:00:00Z" },
+      { ...quiet, destination_ready: false },
     ]) {
       status = next;
       await act(() => queryClient.refetchQueries({ queryKey: ["server", "backup-status"] }));
