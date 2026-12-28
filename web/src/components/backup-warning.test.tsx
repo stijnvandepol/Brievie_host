@@ -79,6 +79,19 @@ describe("the back-up warning on every page", () => {
     expect(screen.queryByRole("link", LINK)).not.toBeInTheDocument();
   });
 
+  it("shows nothing when the first status call fails", async () => {
+    signedIn(true, () =>
+      HttpResponse.json({ code: "internal_error", message: "Er ging iets mis." }, { status: 500 }),
+    );
+    const { queryClient } = renderApp("/koppel-app");
+    await pageOpen("Apparaten");
+    await waitFor(() =>
+      expect(queryClient.getQueryState(["server", "backup-status"])?.status).toBe("error"),
+    );
+    expect(screen.queryByRole("link", LINK)).not.toBeInTheDocument();
+    expect(screen.queryByText("Er ging iets mis.")).not.toBeInTheDocument();
+  });
+
   it("shows nothing when the status cannot be read, also after an earlier answer", async () => {
     let broken = false;
     signedIn(true, () =>
@@ -103,7 +116,8 @@ describe("the back-up warning on every page", () => {
     const { router } = renderApp("/koppel-app");
     await u.click(await screen.findByRole("button", { name: "Verberg voor nu" }));
     expect(screen.queryByText(NO_BACKUP)).not.toBeInTheDocument();
-    expect(await pageOpen("Apparaten")).toHaveFocus();
+    const heading = await pageOpen("Apparaten");
+    await waitFor(() => expect(heading).toHaveFocus());
     await act(() => router.navigate({ to: "/account/taal" }));
     await pageOpen("Taal");
     expect(screen.queryByText(NO_BACKUP)).not.toBeInTheDocument();
