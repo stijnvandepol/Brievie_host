@@ -10,12 +10,12 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import connection, transaction
-from django.db.models import DateTimeField, Func, Q
+from django.db.models import DateTimeField, Exists, Func, OuterRef, Q
 
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.providers import LLMProvider
 from apps.workspaces.context import SYSTEM, workspace_context
-from apps.workspaces.models import Workspace
+from apps.workspaces.models import Membership, Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -28,9 +28,16 @@ RETENTION_DAYS = 180
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
+# Every outcome is on one of two sides (a test names both, so a new one is a decision).
+# The outcomes of a request that left, or may have: every administrator sees those rows.
+_LEFT = frozenset({Outcome.SENT, Outcome.FAILED})
+# Nothing was sent. The reason can tell what stands in the letter (a rule with a label "nooit
+# naar AI", that an administrator made to find out), so such a row is only for who may see the
+# letter. Whatever is not in `_LEFT`, so a new outcome is hidden until decided.
+NOT_SENT = frozenset(Outcome) - _LEFT
 # The outcomes with counts: what was masked in text that went, or may have gone, to the
 # service, and what the last guard found in a request it stopped.
-_COUNTED = frozenset({Outcome.SENT, Outcome.FAILED, Outcome.BLOCKED_BY_GUARD})
+_COUNTED = _LEFT | {Outcome.BLOCKED_BY_GUARD}
 
 
 def record(
@@ -75,14 +82,30 @@ class _Millis(Func):
 
 
 def entries(
-    workspace_id: UUID, *, before: datetime | None, before_id: UUID | None = None, limit: int
+    membership: Membership,
+    *,
+    before: datetime | None,
+    before_id: UUID | None = None,
+    limit: int,
 ) -> list[AIRequestLog]:
-    """The workspace's newest rows, at most `limit`, after the row (`before`, `before_id`)
-    in the order newest first (the last row's `created_at` and `id` ask for the next page;
-    rows of the same millisecond are ordered by id, so none is skipped). `before` alone:
-    rows strictly older. Needs its RLS context."""
-    rows = AIRequestLog.objects.filter(workspace_id=workspace_id).annotate(
-        shown_at=_Millis("created_at")
+    """The workspace's newest rows as `membership` may see them, at most `limit`, after the row
+    (`before`, `before_id`) in the order newest first (the last row's `created_at` and `id` ask
+    for the next page; rows of the same millisecond are ordered by id, so none is skipped).
+    `before` alone: rows strictly older. Needs the caller's RLS context.
+
+    A row that says nothing was sent (`NOT_SENT`) is left out when the member may not see the
+    letter (another's post, in the trash or purged): else an administrator could make a rule
+    with a label "nooit naar AI" and read here which hidden letters match. What did leave is
+    always shown: that is what the log is for. Left out before the limit, so a page is as full
+    as without such rows."""
+    # Late: apps.documents queues through `pipeline.jobs`, which imports this module.
+    from apps.documents import visibility
+
+    seen = visibility.visible_documents(membership).filter(id=OuterRef("document_id"))
+    rows = (
+        AIRequestLog.objects.filter(workspace_id=membership.workspace_id)
+        .exclude(Q(outcome__in=sorted(NOT_SENT)) & ~Exists(seen))
+        .annotate(shown_at=_Millis("created_at"))
     )
     if before is not None and before_id is not None:
         rows = rows.filter(Q(shown_at__lt=before) | Q(shown_at=before, id__lt=before_id))

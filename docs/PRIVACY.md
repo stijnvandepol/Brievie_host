@@ -145,16 +145,22 @@ way it went; a label's change is in the workspace's log. It holds from the next 
 that was sent before is not taken back. The letter's page names the service on the internet
 whose proposals it holds; a request without a usable answer shows in the send log only.
 
-Each request to the AI service leaves one row in the send log (`listAiRequestLog`, admins,
-web session only), and so does each letter kept from it. When an answer is of no use Brievie
+Each request to the AI service leaves one row in the send log, and so does each letter kept from
+it. Administrators read the log (`listAiRequestLog`, web session only), but since 0.10.3 not every
+row: that a letter was **not** sent (kept home for any reason, or stopped by the last check) is
+shown only to an administrator who may read that letter, and to nobody once it is in the trash or
+purged. Rows of a request that left (`sent`, `failed`) are shown to every administrator, also about
+a letter they may not read. When an answer is of no use Brievie
 asks once more: that is a second row. A row holds: when, the letter's id, the service's host (`local` for your own
 network), the model, the privacy preset, whether it was sent, failed, kept back and why, or
 stopped by the last check, per category how many values were masked (or what the last check
 found), and the version of the notice the consent was given under. Never text, names or the
 key. When a first try left and a second may not go any more, there is one row, `failed`: text did
-leave. A private letter kept back is always logged as private, never with its flag or label:
-an admin who may not see it learns no more than the audit log already shows. Rows are
-removed after 180 days.
+leave. A private letter kept back is always logged as private, never with its flag or label.
+Rows are removed after 180 days.
+
+One thing can still be worked out: when the workspace's log names a letter (it was made private,
+for example) and the send log has no row of it, it was kept home, or read while the AI was off.
 
 
 Reading an uploaded file happens on the server itself: its pages are drawn with PDFium

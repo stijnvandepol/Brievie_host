@@ -65,6 +65,10 @@ describe("the words of the send log", () => {
   it("says each outcome in plain words and shows an unknown one as it comes", () => {
     expect(outcomeLabel("sent")).toBe("Verstuurd");
     expect(outcomeLabel("excluded_private")).toBe("Niet verstuurd: privébrief");
+    // The own network reads private letters: there something else holds the letter back.
+    expect(outcomeLabel("excluded_private", "local")).toBe(
+      "Niet verstuurd: deze brief mag niet naar de AI",
+    );
     expect(outcomeLabel("excluded_flag")).toBe("Niet verstuurd: Niet naar AI");
     expect(outcomeLabel("excluded_label")).toBe("Niet verstuurd: label Nooit naar AI");
     expect(outcomeLabel("blocked_by_guard")).toBe(
@@ -96,16 +100,19 @@ describe("Verzendlogboek AI", () => {
         entry(2, { outcome: "excluded_private", masked_counts: {} }),
         entry(3, { host: "local", model: "llama3", outcome: "excluded_label", notice_version: 0 }),
         entry(4, { preset: "masked", outcome: "blocked_by_guard", masked_counts: { names: 1 } }),
+        entry(5, { host: "local", outcome: "excluded_private", masked_counts: {} }),
       ],
     ]);
     renderApp(path);
     const log = await screen.findByRole("region", { name: "Verzendlogboek AI" });
     const rows = within(log).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(4);
-    const [sent, kept, local, blocked] = rows.map((row) => within(row).getAllByRole("cell"));
+    expect(rows).toHaveLength(5);
+    const [sent, kept, local, blocked, localKept] = rows.map((row) =>
+      within(row).getAllByRole("cell"),
+    );
     const links = within(log).getAllByRole("link");
     const names = links.map((link) => link.getAttribute("aria-label"));
-    expect(new Set(names).size).toBe(4);
+    expect(new Set(names).size).toBe(5);
     expect(within(log).getByRole("columnheader", { name: "Codes" })).toBeInTheDocument();
     expect(sent?.map((cell) => cell.textContent)).toEqual([
       "Brief bekijken",
@@ -120,6 +127,7 @@ describe("Verzendlogboek AI", () => {
     expect(local?.[1]).toHaveTextContent("Eigen netwerk");
     expect(local?.[3]).toHaveTextContent("Hele tekst (eigen netwerk)");
     expect(local?.[4]).toHaveTextContent("Niet verstuurd: label Nooit naar AI");
+    expect(localKept?.[4]).toHaveTextContent("Niet verstuurd: deze brief mag niet naar de AI");
     expect(blocked?.[3]).toHaveTextContent("Gemaskeerd");
     expect(blocked?.[5]).toHaveTextContent("Gevonden: namen 1");
     const top = rows[0] as HTMLElement;
@@ -133,6 +141,10 @@ describe("Verzendlogboek AI", () => {
     aiPage([[]]);
     renderApp(path);
     expect(await screen.findByText("Er staat nog niets in het verzendlogboek.")).toBeVisible();
+    // The log can also look empty because the server left rows out.
+    expect(
+      screen.getByText("Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."),
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Meer laden" })).not.toBeInTheDocument();
   });
 

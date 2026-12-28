@@ -7,6 +7,17 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Beveiliging
+
+- **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Dit kon in 0.10.0,
+  0.10.1 en 0.10.2, alleen als AI aanstond. Een beheerder zag in het logboek ook dat een brief
+  thuisbleef die hij niet mag zien, zoals een privébrief of post van een collega: wanneer dat was en
+  waarom. De tekst stond er niet. Maar een beheerder kon een label op "Nooit naar AI" zetten en een
+  regel maken die het geeft bij een woord of afzender. Het logboek liet dan zien in welke nieuwe
+  brieven dat woord stond. Nu ziet een beheerder alleen nog dat een brief niet verstuurd is als hij
+  die brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds. Werk bij naar 0.10.3; meer
+  hoef je niet te doen. Het geldt dan ook voor regels die al in het logboek stonden.
+
 ## [0.10.2] - 2026-12-27
 
 Een lek in de webinterface is gedicht. Gebruiken meer mensen dezelfde browser? Werk dan snel bij.
