@@ -73,7 +73,11 @@ def _destination() -> str:
     except BackupError:
         return not_set
     if kind == "folder":
-        return str(settings.BRIEVIE_BACKUP_DIR_HOST).strip() or not_set
+        # Inside the container only the mount is known: without a host path, a line to fill in.
+        return str(settings.BRIEVIE_BACKUP_DIR_HOST).strip() or _(
+            "Een map die in het compose-bestand bij volumes vóór :/backup staat. "
+            "Schrijf hier op welke map of schijf het is: ______________________________"
+        )
     if kind in ("rest", "s3"):
         return str(settings.BRIEVIE_BACKUP_REPOSITORY).strip() or not_set
     return not_set
