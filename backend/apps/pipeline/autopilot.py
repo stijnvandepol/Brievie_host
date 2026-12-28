@@ -290,13 +290,9 @@ _TERM_WORDS = re.compile(
     re.IGNORECASE,
 )
 # A count that may be vague or a range: "anderhalve", "enkele", "10 tot 14", "2 à 3".
-_ANY_COUNT = (
-    r"(?:(?:anderhalve?|halve|half|enkele|enige|paar)|"
-    + _COUNT
-    + r"(?:\s*(?:-|\u2013|à|tot|of)\s*"
-    + _ONE_COUNT
-    + r")?)"
-)
+_VAGUE_COUNTS = "anderhalve?|halve|half|enkele|enige|paar"
+_RANGE = r"(?:\s*(?:-|\u2013|à|tot|of)\s*" + _ONE_COUNT + r")?"
+_ANY_COUNT = r"(?:(?:" + _VAGUE_COUNTS + r")|" + _COUNT + _RANGE + r")"
 _UNITS_OR_HOURS = r"(?:" + _UNITS + r"|werkuren|uren|uur|kwartaal)"
 # Words between "binnen" and the number: a fixed list, at most three of them.
 _FILLERS = (
@@ -310,11 +306,23 @@ _WITHIN = re.compile(
     r"|\bbinnen\s+(?:de|deze|dezelfde)\s+(?:dag|week|maand)\b",
     re.IGNORECASE,
 )
-# "30 dagen netto", "veertien dagen na factuurdatum", "zes weken na de dagtekening",
-# and any bracketed count of a unit ("zes (6) weken").
-_PAYMENT_TERM = re.compile(
-    r"\b" + _COUNT + r"\s*" + _UNITS + r"\s+(?:netto\b|na\b)"
-    r"|\b" + _ONE_COUNT + _BRACKETED + r"\s*" + _UNITS + r"\b",
+# A count of a unit and the word that makes it a term: "30 dagen netto", "veertien dagen na
+# factuurdatum", "zes weken de tijd", "twee maanden om te", "24 uur van tevoren"; and any
+# bracketed count ("zes (6) weken"), which needs no such word. One pattern, as every
+# number in the letter starts it.
+_COUNTED_TERM = re.compile(
+    r"\b(?:(?:"
+    + _VAGUE_COUNTS
+    + r")|"
+    + _ONE_COUNT
+    + r"(?P<bracketed>"
+    + _BRACKETED
+    + r")?"
+    + _RANGE
+    + r")\s*"
+    + _UNITS_OR_HOURS
+    + r"(?(bracketed)\b|\s+(?:netto\b|na\b|(?:de\s+)?(?:bedenk)?tijd\b|de\s+gelegenheid\b|om\b"
+    r"|vanaf\b|nadat\b|v[oó][oó]r\b|van\s+tevoren\b|vooraf\b))",
     re.IGNORECASE,
 )
 _WEEKDAYS = "maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag"
@@ -329,16 +337,13 @@ _BEFORE_A_DATE = re.compile(
     r"\b(?:v[oó][oó]r|tot)[:\s]+(?:de\s+)?(?:(?:" + _WEEKDAYS + r")\s+)?" + _DATE,
     re.IGNORECASE,
 )
-# "over 14 dagen", "zes weken de tijd", "twee maanden om te", "14 dagen vanaf", "24 uur van
-# tevoren", "u heeft nog drie weken", "wij geven u 14 dagen".
+# "over 14 dagen", "u heeft nog drie weken", "wij geven u 14 dagen", "in de komende 14 dagen"
 _TIME_GIVEN = re.compile(
     r"\bover\s+(?:(?:maximaal|uiterlijk|ongeveer|circa|ca\.?)\s+)?"
     + _ANY_COUNT
     + r"\s*"
     + _UNITS_OR_HOURS
     + r"\b"
-    r"|\b" + _ANY_COUNT + r"\s*" + _UNITS_OR_HOURS + r"\s+(?:(?:de\s+)?(?:bedenk)?tijd\b"
-    r"|de\s+gelegenheid\b|om\b|vanaf\b|nadat\b|v[oó][oó]r\b|van\s+tevoren\b|vooraf\b)"
     r"|\b(?:nog|in\s+de\s+(?:komende|eerstvolgende)|heeft|hebt|heb|krijgt|krijg|geven|geef|bieden)\s+"
     r"(?:(?:u|je|jij|jou|wij|we|ik|nog|dan|nu|hiervoor|daarvoor|hierbij|maximaal)\s+){0,3}"
     + _ANY_COUNT
@@ -376,6 +381,7 @@ _VAGUE_MOMENT = re.compile(
     r"|\b(?:v[oó][oó]r|uiterlijk)\s+(?:aanstaande|komende|volgende)\s+(?:"
     + _WEEKDAYS
     + r"|week|maand)\b"
+    r"|\beinde?\s+(?:van\s+)?(?:" + MONTH_NAMES_PATTERN + r")\b"
     r"|\buiterlijk\s+(?:op\s+)?(?:(?:" + _WEEKDAYS + r")\b(?!\s+\d)|morgen\b|vandaag\b"
     r"|(?:deze|volgende|komende)\s+(?:week|maand)\b)"
     r"|\b(?:" + _WEEKDAYS + r")\s+om\s+\d",
@@ -430,7 +436,7 @@ _URGENT = re.compile(
 # Somewhere to be, or something to hand in: an appointment, a hearing, a time of day.
 # Not "bezitting", "wij werken op afspraak" or "looking forward to hearing from you".
 _APPOINTMENT = re.compile(
-    r"(?<!be)zitting(?:sdag)?\b|spreekuur\b|(?<!\bop )(?<!\bvolgens )afspraak\b"
+    r"(?<!be)zitting|spreekuur|(?<!\bop )(?<!\bvolgens )afspraak|\bafspraken\b"
     r"|\boproep\b|\bopgeroepen\b|\binleveren\b"
     r"|\bom\s+\d{1,2}(?:[.:]\d{2})?\s*(?:uur|u)\b|\bom\s+\d{1,2}:\d{2}\b"
     r"|\bappointment\b|(?<!\bto )\bhearing\b(?!\s+(?:from|aids?)\b)",
@@ -438,7 +444,7 @@ _APPOINTMENT = re.compile(
 )
 
 # A term no task can date: its day is not printed, so no deadline can come from it.
-_OPEN_TERMS = (_WITHIN, _PAYMENT_TERM, _TIME_GIVEN, _VAGUE_MOMENT, _ENGLISH_VAGUE)
+_OPEN_TERMS = (_WITHIN, _COUNTED_TERM, _TIME_GIVEN, _VAGUE_MOMENT, _ENGLISH_VAGUE)
 # The terms whose words `term_phrase` quotes for a task without a date.
 _TERM_PATTERNS = (*_OPEN_TERMS, _BEFORE_A_DATE, _TERM_WORDS, _ENGLISH_BEFORE_A_DATE)
 

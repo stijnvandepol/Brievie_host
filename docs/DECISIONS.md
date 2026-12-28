@@ -7567,7 +7567,10 @@ was lost. The notice already promised that such a letter waits; its text and ver
   any other is read as the next one.
 - **`term_phrase` quotes the new terms too** ("Datum nodig"), not a demand to act at once or an
   appointment: those hold no date to fill in.
-- **Known costs.** An invoice that says "binnen 14 dagen" and also prints its due date waits, and so
-  does one with a period "t/m" a day ahead, "zo snel mogelijk" about the sender, and "bel voor een
-  afspraak" without a dated task. Known misses: "voor vrijdag" (also "for Friday"), "na 14 dagen", and
-  a day ahead without a term word beside a dated task.
+- **Known costs.** These wait now, also with a correctly dated payment: an invoice that says "binnen 14
+  dagen" beside its printed due date or has a period "t/m" a day ahead, "over 12 maanden", "u heeft 2
+  jaar garantie", "al 25 jaar voor u", and "zo snel mogelijk" about the sender. Without a dated task also
+  "bel voor een afspraak" and a day ahead that asks nothing.
+- **Known misses.** "Voor vrijdag" (also "for Friday"), "volgende week", "voor morgen", "kom maandag", "na
+  14 dagen" and "niet langer dan 14 dagen"; a day ahead without a term word beside a dated task; two
+  duties on one day of which the AI found one.
