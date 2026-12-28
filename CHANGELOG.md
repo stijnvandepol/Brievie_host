@@ -12,7 +12,7 @@ de AI op pauze.
 
 **Voor je bijwerkt**
 
-- Je hoeft niets te doen. Na het bijwerken gaat er niets extra naar een AI-dienst en je akkoord
+- Meestal hoef je niets te doen. Na het bijwerken gaat er niets extra naar een AI-dienst en je akkoord
   blijft gelden. Wil je iets aanzetten waardoor er meer meegaat, zoals de namen van labels bij
   Streng? Dan leest een beheerder eerst de nieuwe uitleg en geeft akkoord.
 - Heb je Brievie open in een browser tijdens het bijwerken? Ververs daarna de pagina. Anders lukt
@@ -27,6 +27,8 @@ de AI op pauze.
   "Nooit naar AI" van die back-up terug. Keuzes van daarna zijn weg, en die brieven gaan dan weer naar
   de AI. Een versie van vóór deze lijst kent haar niet: dan blijft er niets door thuis. Controleer de
   lijst na het terugzetten.
+- Gebruik je AI op je eigen netwerk met een naam in het adres? Die naam moet naar een privé-adres
+  wijzen, zoals 192.168.1.20. Anders mislukt het lezen van nieuwe brieven. Zie Beveiliging.
 
 ### Toegevoegd
 
@@ -99,6 +101,19 @@ de AI op pauze.
 
 ### Beveiliging
 
+- **Trage verbindingen leggen Brievie niet meer stil.** Iemand in je netwerk kon zonder in te loggen
+  met acht heel trage verzoeken zorgen dat niemand Brievie nog kon gebruiken. Dat lukt zo niet meer.
+  Brievie wacht nu tot een gewoon verzoek helemaal binnen is, en stopt een verbinding die
+  te traag is. Een brief scannen op een trage telefoon blijft werken: na de eerste minuut is 8 KB per
+  seconde genoeg.
+- **AI op je eigen netwerk blijft echt op je eigen netwerk.** Brievie controleerde niet waar een naam
+  als `http://ollama:11434` echt naartoe wijst. Bij een fout in je netwerk kon de tekst van een brief
+  zo op internet terechtkomen. Nu zoekt Brievie bij elk verzoek het adres op en verstuurt het alleen
+  naar een privé-adres. Wijst de naam naar internet? Dan gaat er niets weg en mislukt het lezen van
+  de brief. In het log staat dan `ai_address_refused`. Vul in dat geval het IP-adres van je AI in, op
+  de pagina AI en privacy.
+- **Het adres van je AI staat niet meer in het log.** Stond er een wachtwoord in dat adres, dan kwam
+  dat ook in het log.
 - **Je bestanden gaan niet meer mee onder de naam van iemand anders.** Voegde je veel bestanden
   tegelijk toe en logde iemand anders intussen in dezelfde browser in? Dan werden de bestanden die nog
   wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.2 en eerder. Nu kijkt Brievie

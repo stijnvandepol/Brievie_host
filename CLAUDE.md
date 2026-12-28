@@ -43,6 +43,10 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   it rolls back its own writes. An error response (`ApiError`, Ninja `HttpError`,
   `Http404`) does not roll back the request transaction; only a 500 does.
 - No document content, tokens, passwords or BSNs in logs.
+- The AI of mode `local` connects only through `apps.pipeline.own_network` (the pinned client of
+  `apps.common.outbound`): the name is looked up once per request and only an address on the own
+  network is dialled. In the Caddyfile a general body is buffered before the api hears of it; an
+  upload is not, so an endpoint on that route must refuse an unknown caller before it reads the body.
 - Text goes to an external AI service only with a recorded consent for that address
   (`AISettings.consented_base_url`, written only by `apps.pipeline.settings_service.configure`;
   the history `AIConsentEvent`, written only by `configure` and by `_agree`, for

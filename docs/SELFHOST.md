@@ -969,6 +969,17 @@ real hardware, an update with a remote destination, and two releases in a row ov
   what it already uploaded). The file says `stop_grace_period: 100s`; keep that line. A stop
   that Docker cuts short is a crash for PostgreSQL: the next start recovers, and no committed
   letter is lost.
+- **Letters fail with `ai_address_refused` in the log.** You use an AI on your own network, and
+  the name in its address leads to an address on the internet (or to nothing at home that Brievie
+  may use). Nothing was sent. Give the AI service a private address in your DNS, or type its IP
+  address (`http://192.168.1.20:11434/v1`) on the page **AI en privacy**. A name with only a public
+  IPv6 address is refused too, also when the device stands in your home. Those letters stay in
+  Brievie, without what the AI would have read; check them by hand.
+- **An upload stops halfway on a very slow connection.** Caddy ends an upload that, after its
+  first minute, brings in less than 8 KiB a second on average (64 kbit/s), and any other request
+  body after 30 seconds under the same rate. A header must arrive within 15 seconds. This keeps a
+  few slow connections from holding up everybody else. There is no limit on how long a large
+  upload or a download may take as long as it keeps going.
 - **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
   shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 

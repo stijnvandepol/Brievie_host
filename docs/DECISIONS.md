@@ -7549,3 +7549,65 @@ Supersedes: "the whole log is still theirs" (part A, above) and "the send log is
 - A restore brings back the choices of the back-up: one made since then is gone, and those letters go.
 - A rule "contains X, put on person Me" still lets an administrator read new letters of others that are
   not private. That is what the rule does, not the log.
+
+## 2026-12-29: slow connections, and where the AI on the own network is
+
+Audit of 28-12, report 05, B1 and B3.
+
+### Slow connections
+
+The api answers 8 requests at once (gthread, 2 x 4). Caddy passed a body on as it came in, and its
+own idle time (1 minute) starts again at every byte, so eight sign-ins of one byte a minute stopped
+everybody, without an account. Values, all in `deploy/Caddyfile` (Caddy 2.11.9):
+
+- **A general body is buffered whole** (`request_buffers` = `BRIEVIE_MAX_BODY_BYTES`, the route's own
+  limit, 2.6 MB): the api hears of a request when it is complete. This is the wall; the times below
+  only bound what Caddy itself holds.
+- **`read_header 15s`** (default 1 minute). It bounds the TLS handshake too, so not shorter: a busy NAS.
+- **`read_body_idle 30s 8192`**: 30 seconds, then 8 KiB/s on average from the start.
+- **Uploads: `read_timeout 1m 8192`, not buffered.** 32 MiB for anyone who asks would trade a
+  stopped api for a full memory. A slow upload does hold a request of the api, but only for a caller
+  with a session or a device token: `SessionAuth` and the token refuse an unknown one before the body
+  is read. A weak uplink of 256 kbit/s is about 31 KiB/s, four times the rate asked; the full 32 MiB at
+  exactly the rate takes 69 minutes. (The database already ends a transaction idle for 15 minutes,
+  which a 32 MiB upload under about 36 KB/s reaches.)
+- **No `read_body` and no `write`**: hard limits would cut a large scan and the download of an export.
+  `write_idle` (1 minute per 64 KiB) and `idle` (5 minutes, holds no request of the api) stay at
+  Caddy's defaults. There is no long poll and no event stream in the API.
+- **Proof:** `routes-check.sh slow` (job `one-stack`): 48 stalled connections, a normal request in
+  between, and all of them ended by Caddy.
+
+Known limits: a slow *reader* still holds a request while the api hands over a large answer (the
+web's scripts need no account); `response_buffers` would close it at the cost of memory. A member can
+still hold uploads open at the lowest rate. Caddy has no limit on the number of connections, so many
+of them can fill memory with bodies of 2.6 MB each (audit B6: the container has no memory limit).
+
+### The AI on the own network
+
+- **`local` goes through the pinned client of the integrations.** `is_on_own_network` accepts a name
+  without a dot and `.local` unseen; `apps.pipeline.own_network` now looks it up once per request and
+  dials only an answer on the own network (`outbound.judge_own_network`). It is an httpx transport, so
+  the provider's request, deadline and errors did not change. No new dependency.
+- **Own network** is loopback, RFC 1918, unique local IPv6 and 100.64.0.0/10 (Tailscale), as
+  `PRIVATE_NETWORKS`. Not link-local: `is_on_own_network` already refused it as the place of a cloud's
+  metadata service. Loopback stays allowed, unlike for an integration: `localhost` was accepted, and
+  development uses it.
+- **One address at home is enough**, unlike for an integration, where every answer must pass. A device
+  at home often has a public IPv6 address in DNS too; only its private addresses are dialled, in order,
+  the next one when there is no connection. The promise holds, as the connection is what counts.
+- **Refused is permanent, `ai_address_refused`, and leaves no send log row**: `failed` means that text
+  may have left. A name without any answer stays `ai_unavailable` and is tried again.
+- **Judged at the request, not when saving.** A lookup in the web request would say something about
+  another moment, and holds a transaction open.
+- **`external` keeps its own clients.** It needs https with a checked certificate and an agreement for
+  the address, and a literal private address is refused when it is saved. A *name* that leads to a
+  private address is not refused: that can be a gateway in the house, and the text then goes less far
+  than the notice says. Refusing it is a product decision.
+- **httpx no longer logs addresses** (INFO, the whole URL of every request).
+- An answer of a local service is cut at 2 MiB (then unusable). An external one has no cap yet.
+
+Known limit: an administrator of a workspace can still make Brievie post to devices in the house and
+see from the failure code whether something answers; that is what "AI on the own network" does.
+
+Supersedes: "resolving AI hosts ... before each call" (content L2, 2026-11-20) for `local`, and
+"aligning them is a follow-up" (slice 3) for `local`.
