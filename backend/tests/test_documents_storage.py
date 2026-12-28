@@ -35,8 +35,8 @@ def _watch_disk(monkeypatch: pytest.MonkeyPatch, *, refuse: int | None = None) -
     real_fsync, real_replace, real_open = os.fsync, os.replace, os.open
     names: dict[int, str] = {}
 
-    def opened(path: str | Path, flags: int, mode: int = 0o777) -> int:
-        descriptor = real_open(path, flags, mode)
+    def opened(path: str | Path, flags: int, *mode: int) -> int:
+        descriptor = real_open(path, flags, *mode)
         names[descriptor] = Path(path).name
         return descriptor
 
