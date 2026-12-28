@@ -80,7 +80,7 @@ function PersonDetailPage() {
   const [emergency, setEmergency] = useState(false);
   const person = people.data?.find((candidate) => candidate.id === personId);
   const name = person?.display_name ?? "";
-  usePageTitle(person ? name : t`Mensen`);
+  usePageTitle(t`Persoon`);
 
   const archive = useMutation({
     mutationFn: async (archived: boolean) => {

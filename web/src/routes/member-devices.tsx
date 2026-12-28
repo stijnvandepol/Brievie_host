@@ -17,7 +17,7 @@ function MemberDevicesPage() {
   const members = useQuery(membersQuery(workspace.id));
   const name = members.data?.find((member) => member.user_id === userId)?.name;
   const title = name ? t`Apparaten en sessies van ${name}` : t`Apparaten en sessies`;
-  usePageTitle(title);
+  usePageTitle(t`Apparaten en sessies`);
   const [ended, setEnded] = useState(false);
   const who = name ?? t`Dit lid`;
   const [password, setPassword] = useState("");

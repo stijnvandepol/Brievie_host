@@ -163,6 +163,10 @@ msgstr "{count, plural, one {Dit verandert voor # persoon wat die ziet.} other {
 msgid "{count, plural, one {Er wacht nog # brief op nakijken. Daar kunnen nieuwe taken uit komen.} other {Er wachten nog # brieven op nakijken. Daar kunnen nieuwe taken uit komen.}}"
 msgstr "{count, plural, one {Er wacht nog # brief op nakijken. Daar kunnen nieuwe taken uit komen.} other {Er wachten nog # brieven op nakijken. Daar kunnen nieuwe taken uit komen.}}"
 
+#: src/components/unsent-uploads.tsx
+msgid "{count, plural, one {Het uploaden stopte omdat je niet meer was ingelogd. # bestand is niet geüpload. Kies het opnieuw.} other {Het uploaden stopte omdat je niet meer was ingelogd. # bestanden zijn niet geüpload. Kies ze opnieuw.}}"
+msgstr "{count, plural, one {Het uploaden stopte omdat je niet meer was ingelogd. # bestand is niet geüpload. Kies het opnieuw.} other {Het uploaden stopte omdat je niet meer was ingelogd. # bestanden zijn niet geüpload. Kies ze opnieuw.}}"
+
 #: src/routes/inbox.tsx
 msgid "{days, plural, one {# dag niet geopend} other {# dagen niet geopend}}"
 msgstr "{days, plural, one {# dag niet geopend} other {# dagen niet geopend}}"
@@ -347,6 +351,10 @@ msgstr "{total, plural, one {# document} other {# documenten}}"
 #: src/components/page.tsx
 msgid "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
 msgstr "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
+
+#: src/components/upload-documents.tsx
+msgid "{unsent, plural, one {Je bent niet meer ingelogd. # bestand is niet geüpload. Log opnieuw in en kies het opnieuw.} other {Je bent niet meer ingelogd. # bestanden zijn niet geüpload. Log opnieuw in en kies ze opnieuw.}}"
+msgstr "{unsent, plural, one {Je bent niet meer ingelogd. # bestand is niet geüpload. Log opnieuw in en kies het opnieuw.} other {Je bent niet meer ingelogd. # bestanden zijn niet geüpload. Log opnieuw in en kies ze opnieuw.}}"
 
 #: src/routes/integrations.tsx
 msgid "{waiting, plural, one {# brief wacht} other {# brieven wachten}}"
@@ -1930,6 +1938,10 @@ msgstr "Controleer deze brief in de app."
 msgid "Controleer of het klopt."
 msgstr "Controleer of het klopt."
 
+#: src/components/unsent-uploads.tsx
+msgid "Controleer ook of je andere bestanden zijn aangekomen."
+msgstr "Controleer ook of je andere bestanden zijn aangekomen."
+
 #: src/components/document-table.tsx
 #: src/routes/inbox.tsx
 #: src/routes/search.tsx
@@ -2454,6 +2466,7 @@ msgid "Dit wachtwoord is te kort. Gebruik minstens {PASSWORD_MIN} tekens."
 msgstr "Dit wachtwoord is te kort. Gebruik minstens {PASSWORD_MIN} tekens."
 
 #: src/components/audit-codes.ts
+#: src/routes/document.tsx
 msgid "Document"
 msgstr "Document"
 
@@ -4761,6 +4774,10 @@ msgstr "Niet actief"
 msgid "Niet elke serverbeheerder heeft tweestapsverificatie aan. Wie het niet aan heeft, kan van buiten niet inloggen op de webinterface. Zet het thuis aan onder Account, Beveiliging."
 msgstr "Niet elke serverbeheerder heeft tweestapsverificatie aan. Wie het niet aan heeft, kan van buiten niet inloggen op de webinterface. Zet het thuis aan onder Account, Beveiliging."
 
+#: src/components/upload-documents.tsx
+msgid "Niet geüpload."
+msgstr "Niet geüpload."
+
 #: src/routes/server-external-access.tsx
 msgid "niet ingesteld"
 msgstr "niet ingesteld"
@@ -5459,6 +5476,7 @@ msgstr "Personen die meegaan"
 
 #: src/components/audit-codes.ts
 #: src/components/audit-table.tsx
+#: src/routes/people-detail.tsx
 #: src/routes/rule-editor.tsx
 #: src/routes/search.tsx
 msgid "Persoon"

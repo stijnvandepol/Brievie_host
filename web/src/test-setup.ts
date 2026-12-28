@@ -7,6 +7,7 @@ import { resetSearch } from "./search-term";
 import { settleApps } from "./test-apps";
 import { server } from "./test-server";
 import { clearUndo } from "./undo-trash";
+import { clearUnsent, clearUploads } from "./upload-queues";
 
 beforeAll(() => server.listen({ onUnhandledFrame: "error" }));
 afterEach(async () => {
@@ -20,6 +21,8 @@ afterEach(async () => {
   setLocale("nl");
   resetSearch();
   clearUndo();
+  clearUploads();
+  clearUnsent();
   server.resetHandlers();
   document.cookie = "csrftoken=; Max-Age=0; path=/";
 });
