@@ -7318,5 +7318,9 @@ Found by the audit of 28 December. A tag on any commit was published, tested or 
 - **The bot's branch `release/postgres-patch` is left out** of both: its pull request runs CI, and
   its release comes from `main`.
 - **`setup-node` in `ci.yml` keeps no cache.** With a release branch as trigger zizmor reports it
-  (cache poisoning), and a run that decides about a release should not build on an earlier one. Cost:
-  every `web` run downloads its packages.
+  (cache poisoning). So the `web` job takes no packages from an earlier run; its cost is a download
+  per run. This holds for `web` only: `setup-uv` in the other jobs keeps its default cache.
+- **It guards against mistakes, not against somebody with push rights.** They can push a
+  `release/x` branch with a `ci.yml` of their own, or tag a commit from before this gate, whose
+  `release.yml` does not ask. Rulesets close that, in the owner's GitHub settings: one on the tags
+  `v*` (SELFHOST section 26, step 4) and one on the branches `release/**`.
