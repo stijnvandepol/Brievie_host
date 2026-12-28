@@ -721,6 +721,17 @@ export const backupStatusQuery = queryOptions({
   refetchInterval: (query) => (query.state.data?.running ? 5000 : false),
 });
 
+/** How often the warning on every page looks at the back-up again. */
+export const BACKUP_WATCH_MS = 5 * 60_000;
+
+/** The same answer for the warning on every page (server admins): not asked again on every
+ * page change, and no quick polling while a back-up runs. */
+export const backupWatchQuery = queryOptions({
+  ...backupStatusQuery,
+  staleTime: BACKUP_WATCH_MS,
+  refetchInterval: BACKUP_WATCH_MS,
+});
+
 /** "Van buiten bereikbaar": server admins only; never cached between visits. */
 export const externalAccessQuery = queryOptions({
   queryKey: ["server", "external-access"],

@@ -1,5 +1,6 @@
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 import type { RouterHistory } from "@tanstack/react-router";
+import { clearNoBackupHidden } from "../backup-warning";
 import { clearDismissed } from "../duplicate-notice";
 import { clearLetterGone } from "../lost-letter";
 import { resetSearch } from "../search-term";
@@ -27,6 +28,7 @@ function forgetTheRest(queryClient: QueryClient): void {
   clearUndo();
   clearDismissed();
   clearLetterGone();
+  clearNoBackupHidden();
 }
 
 /**

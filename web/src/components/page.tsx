@@ -25,6 +25,7 @@ import {
 import { ApiFailure, api, errorMessage, serverClockOffset } from "../api/client";
 import { forgetPerson } from "../api/person";
 import { menuCountsQuery, meQuery, visibilityQuery } from "../api/queries";
+import { BackupWarning } from "./backup-warning";
 import { Icon, type IconName } from "./icons";
 import { LanguageSwitch } from "./language-switch";
 import { NoticeBar } from "./notice-bar";
@@ -655,6 +656,7 @@ export function Shell({
               skip={factorPage || me?.second_factor_due ? FACTOR_REMINDER : NO_CODES}
             />
             {me?.is_server_admin ? <ServerClockWarning /> : null}
+            {me?.is_server_admin ? <BackupWarning key={me.id} userId={me.id} /> : null}
             <UnsentUploads />
             {workspace ? <UndoBar workspaceId={workspace.id} /> : null}
             {children}

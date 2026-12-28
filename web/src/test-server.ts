@@ -7,7 +7,8 @@ import { setupServer } from "msw/node";
  * setting is the default Gemaskeerd and its sample sends nothing worth showing (the AI page
  * asks for these on every open). No letter went to the AI, and the AI does everything it can
  * and is not paused. Nothing stands on "Nooit naar AI", and the workspace has no persons (an
- * administrator's AI page asks for both). A test's own handler goes first.
+ * administrator's AI page asks for both). The back-up of the server is in order (every page of
+ * a server admin asks). A test's own handler goes first.
  */
 export const server = setupServer(
   http.get("*/api/v1/workspaces/:workspaceId/documents/:documentId/deliveries", () =>
@@ -49,6 +50,19 @@ export const server = setupServer(
       subjects: [],
       scan_folder: false,
       known_senders: [],
+    }),
+  ),
+  http.get("*/api/v1/server/backup-status", () =>
+    HttpResponse.json({
+      destination: "folder",
+      last_success_at: "2026-11-23T02:31:00Z",
+      last_success_size_bytes: 12_400_000,
+      last_failure_at: null,
+      last_failure_reason: "",
+      last_check_at: null,
+      running: false,
+      late: false,
+      destination_ready: true,
     }),
   ),
   http.get("*/api/v1/workspaces/:workspaceId/persons", () => HttpResponse.json([])),

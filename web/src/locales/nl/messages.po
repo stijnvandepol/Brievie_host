@@ -1530,6 +1530,10 @@ msgstr "bekende afzenders"
 msgid "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 msgstr "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 
+#: src/components/backup-warning.tsx
+msgid "Bekijk de back-up"
+msgstr "Bekijk de back-up"
+
 #: src/components/ai-exceptions.tsx
 msgid "Bekijk de woorden over {name}"
 msgstr "Bekijk de woorden over {name}"
@@ -2049,6 +2053,14 @@ msgstr "Brievie leest deze brief nog. Je hoeft niets te doen."
 msgid "Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels."
 msgstr "Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels."
 
+#: src/components/backup-warning.tsx
+msgid "Brievie maakt geen back-ups, omdat er nog geen plek voor is gekozen."
+msgstr "Brievie maakt geen back-ups, omdat er nog geen plek voor is gekozen."
+
+#: src/components/backup-warning.tsx
+msgid "Brievie maakt geen back-ups, want de instellingen voor de back-up kloppen niet."
+msgstr "Brievie maakt geen back-ups, want de instellingen voor de back-up kloppen niet."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
 msgstr "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
@@ -2400,6 +2412,10 @@ msgstr "De AI staat op pauze. Zolang dat zo is, blijft een voorstel van een rege
 msgid "De AI staat op pauze. Zolang dat zo is, doen deze schakelaars niets."
 msgstr "De AI staat op pauze. Zolang dat zo is, doen deze schakelaars niets."
 
+#: src/components/backup-warning.tsx
+msgid "De back-up is te laat: de laatste gelukte is van {date}."
+msgstr "De back-up is te laat: de laatste gelukte is van {date}."
+
 #: src/routes/backup.tsx
 msgid "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
 msgstr "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
@@ -2503,6 +2519,10 @@ msgstr "De klok van de server loopt niet gelijk. Inloggen met een code kan dan m
 #: src/components/delivery-failure.ts
 msgid "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
 msgstr "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
+
+#: src/components/backup-warning.tsx
+msgid "De laatste back-up is mislukt."
+msgstr "De laatste back-up is mislukt."
 
 #: src/components/ai-outgoing.tsx
 msgid "De laatste controle vond niets meer dat Brievie herkent en een code moest worden. Een naam die Brievie niet kent, kan blijven staan. Zo zou de brief naar de AI-dienst gaan."
@@ -3347,6 +3367,10 @@ msgstr "Er is nog geen akkoord voor de AI-dienst. Wat hier staat, geldt pas na a
 #: src/components/ai-outgoing.tsx
 msgid "Er is nog geen akkoord voor deze AI-dienst. Er gaat niets weg tot een beheerder akkoord geeft."
 msgstr "Er is nog geen akkoord voor deze AI-dienst. Er gaat niets weg tot een beheerder akkoord geeft."
+
+#: src/components/backup-warning.tsx
+msgid "Er is nog geen back-up gelukt."
+msgstr "Er is nog geen back-up gelukt."
 
 #: src/routes/backup.tsx
 msgid "Er is nog geen back-up ingesteld. Zonder back-up zijn je documenten weg als de schijf van deze server kapotgaat."
@@ -7541,6 +7565,10 @@ msgstr "Vandaag"
 #: src/routes/rule-editor.tsx
 msgid "Veld"
 msgstr "Veld"
+
+#: src/components/backup-warning.tsx
+msgid "Verberg voor nu"
+msgstr "Verberg voor nu"
 
 #: src/components/ai-label-suggestion.tsx
 msgid "Verbergen"
