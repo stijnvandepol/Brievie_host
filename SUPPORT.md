@@ -12,9 +12,10 @@ Brievie is free software. It comes without any warranty (see [LICENSE](LICENSE))
 
 ## A bug, an idea or a question
 
-Open an [issue](https://github.com/stijnvandepol/Brievie_host/issues/new/choose) with the bug
-report or feature request form. There is no separate form for a question: use the bug report
-form and start the title with "Question:". You may write in Dutch or English.
+A bug or an idea: open an [issue](https://github.com/stijnvandepol/Brievie_host/issues/new/choose)
+with the bug report or feature request form. You may write in Dutch or English.
+
+A question: [INVULLEN: where to ask one; the issue forms are only for bugs and ideas].
 
 Include your version (the number in the `image:` line of your compose file), your machine (for
 example "Ubuntu 24.04" or "Synology DS920+") and what `docker compose logs brievie` says.

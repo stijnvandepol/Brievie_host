@@ -18,4 +18,4 @@ This applies to issues, pull requests and mail about Brievie.
 
 Mail **info@brievie.com** with the subject "Conduct". The maintainer reads it and may edit or
 remove content, or block an account. A complaint about the maintainer can be
-[reported to GitHub](https://support.github.com/contact/report-abuse).
+[reported to GitHub](https://support.github.com/).

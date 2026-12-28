@@ -80,7 +80,8 @@ responsible for it. See the note on law below.
 - [ ] Raise only the last number of the version, in `backend/pyproject.toml`,
       `backend/uv.lock`, `deploy/release.json`, both files
       `deploy/brievie/docker-compose*.yml` and the copies in [SELFHOST.md](SELFHOST.md) (sections
-      24 and 24b). `.github/scripts/release-check.py` checks that they agree.
+      24 and 24b). `.github/scripts/release-check.py` and the tests in CI check most of these
+      against each other.
 - [ ] Add the version with its date to `CHANGELOG.md`, the flaw under **Beveiliging** (block
       below). Never describe a flaw under "Onuitgebracht" while no release closes it.
 - [ ] The release refuses a PostgreSQL pin that is not the newest minor: move the pin in this
@@ -95,7 +96,7 @@ responsible for it. See the note on law below.
 
 ## 5. Announce
 
-The same day, in this order: the GitHub release, the advisory made public, brievie.com, the
+Within [INVULLEN: how soon after the release], in this order: the GitHub release, the advisory made public, brievie.com, the
 reporter. Anyone else who is told directly: [INVULLEN: who and by which channel].
 
 Fixed block for the changelog and the advisory (Dutch, as the changelog is):

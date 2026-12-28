@@ -62,8 +62,10 @@ A version tag names an image; a digest is the image. Each
 `brievie-compose.digest.yml` and `brievie-compose-parser.digest.yml` (the compose files with the
 image pinned by digest) and `brievie-X.Y.Z.spdx.json`, the SBOM of the amd64 image.
 
-A successful check says that the image was built by this repository's workflow. It does not say
-that the software has no faults, or that no account involved was ever taken over.
+A successful check says that the image has an attestation signed by a GitHub Actions workflow
+of a repository of the account `stijnvandepol`; these two commands do not narrow it to one
+repository or workflow. It does not say that the software has no faults, or that no account
+involved was ever taken over.
 
 ## Scope
 
