@@ -235,7 +235,9 @@ migrates; a refused update changes nothing and keeps the container up without se
 with the reason in `docker compose logs brievie`. Versions are tags `vX.Y.Z`; what changed
 is in [CHANGELOG.md](CHANGELOG.md), with **Voor je bijwerkt** first when a release asks
 something of you. If an update fails after a migration began, the log prints the way back
-(a restore of that back-up with the old version number). Nothing updates by itself. Details:
+(a restore of that back-up with the old version number). Nothing updates by itself, and Brievie
+does not look for new versions: watch this repository's releases (**Watch > Custom > Releases**)
+to hear of one. Details:
 [docs/SELFHOST.md](docs/SELFHOST.md), sections 21 and 24.
 
 ## Development

@@ -16,13 +16,21 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   regel maken die het geeft bij een woord of afzender. Het logboek liet dan zien in welke nieuwe
   brieven dat woord stond. Nu ziet een beheerder alleen nog dat een brief niet verstuurd is als hij
   die brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds. Werk bij naar 0.10.3; meer
-  hoef je niet te doen. Het geldt dan ook voor regels die al in het logboek stonden.
+  hoef je niet te doen. Het geldt dan ook voor wat er al in het logboek stond.
 
 ### Opgelost
 
 - **Een nieuwe brief is na een stroomstoring niet leeg.** Viel de stroom uit vlak na het opslaan, dan
   kon een pagina leeg zijn terwijl Brievie al had gezegd dat hij bewaard was. Brievie wacht nu tot de
   pagina echt op de schijf staat.
+
+### Gewijzigd
+
+- **Uitleg over nieuwe versies.** In `docs/SELFHOST.md` stond dat Brievie een nieuwere versie meldt.
+  Dat klopte niet: Brievie zoekt nooit zelf naar een nieuwe versie. Er staat nu hoe je bericht krijgt
+  via GitHub.
+- **Uitleg over koppelingen.** `docs/PRIVACY.md` zegt nu wat er naar Paperless en naar een webhook
+  gaat. Naar Paperless gaat het hele bestand van de brief, dus ook een BSN dat op de pagina staat.
 
 ## [0.10.2] - 2026-12-27
 

@@ -828,7 +828,10 @@ changed is in `CHANGELOG.md`, in Dutch. Read it before you update, and the part 
 bijwerkt** first when a version has one: that is where a release asks something of you.
 `/api/v1/health` shows the version that runs (`server_version`). Nothing updates by itself: an
 update only happens when you type it (or when your Docker tool is told to update the stack).
-The server admin's status page names a newer release when there is one. A new PostgreSQL 18
+Brievie never contacts anyone to look for a new version, so it does not tell you either. To hear
+of one, watch the repository on GitHub (**Watch > Custom > Releases**) or follow the feed
+`https://github.com/stijnvandepol/Brievie_host/releases.atom`. Security fixes are under
+**Beveiliging** in the release notes. A new PostgreSQL 18
 minor (a security or bug fix) reaches you only as a new Brievie version, because PostgreSQL is
 in the image; the release notes say "PostgreSQL 18.N: security and bug fixes".
 
