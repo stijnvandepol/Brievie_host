@@ -640,7 +640,7 @@ function DocumentPage() {
       ? data.title || t`Document zonder titel`
       : data.sender || unknown
     : t`Brief`;
-  usePageTitle(title);
+  usePageTitle(data?.kind === "document" ? t`Document` : t`Brief`);
   const reading = useReadMark(workspace.id, data);
 
   return (

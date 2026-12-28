@@ -1216,6 +1216,8 @@ describe("a letter the server no longer shows to this person", () => {
     server.use(...loggedInHandlers(), ...documentHandlers());
     renderRealApp(path);
     await screen.findByRole("heading", { level: 1, name: "Belastingdienst" });
+    // The browser keeps the title in its history: never the sender.
+    expect(document.title).toBe("Brief - Brievie");
     server.use(
       http.get(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}`, () =>
         HttpResponse.json(errorBody("document_not_found", "We kunnen dit document niet vinden."), {
@@ -1227,7 +1229,7 @@ describe("a letter the server no longer shows to this person", () => {
     expect(await screen.findByText("We kunnen dit document niet vinden.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Brief" })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("Belastingdienst");
-    expect(document.title).not.toContain("Belastingdienst");
+    expect(document.title).toBe("Brief - Brievie");
     expect(screen.queryByText("Tekst van de brief")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Markeer als/ })).not.toBeInTheDocument();
 
