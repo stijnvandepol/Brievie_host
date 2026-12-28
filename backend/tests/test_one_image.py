@@ -454,6 +454,7 @@ def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
         ".github/scripts/recovery-sheet-check.sh 200",
         ".github/scripts/routes-check.sh caddy",
         ".github/scripts/routes-check.sh listeners",
+        ".github/scripts/routes-check.sh slow",
         '.github/scripts/routes-check.sh session "$RUNNER_TEMP/jar"',
         ".github/scripts/routes-check.sh isolation-one",
         'CADDY_LISTEN: ":8443"',

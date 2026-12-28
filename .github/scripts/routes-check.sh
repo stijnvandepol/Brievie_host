@@ -15,6 +15,8 @@
 #                                as none (and only because of that step), a password sign-in gets
 #                                the outside sentence, and a forwarded address from an untrusted
 #                                peer changes nothing)
+#   routes-check.sh slow         slow headers and slow bodies (twice as many as the api answers at
+#                                once) leave the api free, and Caddy ends them
 #   routes-check.sh oldenv       Caddy with only the 0.5.0 variable: the public name is still public
 #   routes-check.sh isolation    a request that reaches the api without Caddy counts as public
 #   routes-check.sh isolation-two
@@ -137,6 +139,14 @@ for proxy in proxies:
     for header in ("X-Brievie-Route", "X-Brievie-Client-IP", "X-Brievie-Peer-IP", "Host"):
         assert header.lower() in up, (header, up)
     assert up["x-brievie-client-ip"] == ["{http.vars.client_ip}"], up
+# Slow connections (audit 28-12, B1): what Caddy itself made of the timeouts and the buffer.
+SECOND = 10**9
+for name, server in servers.items():
+    assert server["read_header_timeout"] == 15 * SECOND, (name, server)
+    assert (server["read_idle_timeout"], server["read_min_rate"]) == (30 * SECOND, 8192), name
+    assert "read_timeout" not in server and "write_timeout" not in server, name
+buffers = sorted(proxy.get("request_buffers", 0) for proxy in proxies)
+assert buffers[0] == 0 and buffers[-1] > 0, buffers
 print(f"Caddy: {len(proxies)} proxies set the edge headers; one listener; no CF-Connecting-IP.")
 # Security audit, finding 1: the private route only from the home and VPN ranges, as Caddy
 # itself adapted the matcher (not a trusted proxy, and the source in the list).
@@ -169,6 +179,61 @@ for match in private:
         assert match[0]["host"], match
 print("Caddy: the private route only from", " ".join(HOME), "(", " ".join(VPN),
       "for the VPN name ) and never a trusted proxy.")
+PY
+}
+
+# Audit 28-12, B1: the api answers 8 requests at once (2 x 4 threads). Sixteen clients of each
+# kind stall in the header, in a sign-in's body and in an upload's body; a normal
+# request must still be answered at once, and Caddy must end the stalled ones by itself.
+check_slow() {
+	WEB_PORT="$WEB_PORT" python3 - <<'PY'
+import os, socket, ssl, time, urllib.request
+PORT = int(os.environ["WEB_PORT"])
+HOST = "localhost" if PORT == 443 else f"localhost:{PORT}"
+context = ssl.create_default_context()
+context.check_hostname = False
+context.verify_mode = ssl.CERT_NONE
+
+def opened(data: str) -> ssl.SSLSocket:
+    raw = socket.create_connection(("127.0.0.1", PORT), timeout=20)
+    client = context.wrap_socket(raw, server_hostname="localhost")
+    client.sendall(data.encode())
+    return client
+
+def post(path: str, kind: str, length: int) -> str:
+    return (f"POST {path} HTTP/1.1\r\nHost: {HOST}\r\nOrigin: https://{HOST}\r\n"
+            f"Content-Type: {kind}\r\nContent-Length: {length}\r\n\r\n")
+
+UPLOAD = "/api/v1/workspaces/00000000-0000-0000-0000-000000000000/documents"
+KINDS = {
+    "header": f"POST /api/v1/auth/login HTTP/1.1\r\nHost: {HOST}\r\nX-Slow: ",
+    "body": post("/api/v1/auth/login", "application/json", 2_000_000) + "{",
+    "upload": post(UPLOAD, "multipart/form-data; boundary=x", 2_000_000) + "--x",
+}
+slow = {kind: [opened(data) for _ in range(16)] for kind, data in KINDS.items()}
+time.sleep(2)
+for _ in range(5):
+    started = time.monotonic()
+    with urllib.request.urlopen(f"https://{HOST}/api/v1/health", timeout=10, context=context) as answer:
+        assert answer.status == 200, answer.status
+    took = time.monotonic() - started
+    assert took < 5, f"a normal request waited {took:.1f} s behind slow ones"
+print("Slow connections: a normal request is answered at once.")
+
+# 15 s for a header, 30 s for a body: with some room, all have an answer or are closed. An
+# upload from nobody was refused before its body was read.
+end = time.monotonic() + 45
+for kind, clients in slow.items():
+    for client in clients:
+        client.settimeout(max(1.0, end - time.monotonic()))
+        try:
+            client.recv(4096)
+        except TimeoutError:
+            raise SystemExit(f"Caddy left a slow {kind} open.") from None
+        except OSError:
+            pass
+        client.close()
+print("Slow connections: Caddy ends a stalled header and a stalled body.")
 PY
 }
 
@@ -630,8 +695,9 @@ isolation-one) FORM=one check_isolation_two ;;
 oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
+slow) check_slow ;;
 *)
-	echo "usage: routes-check.sh caddy|gateway public|home|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|gateway public|home|listeners|isolation|isolation-two|isolation-one|oldenv|slow|session JAR" >&2
 	exit 2
 	;;
 esac

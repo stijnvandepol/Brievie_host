@@ -53,6 +53,36 @@ def test_document_upload_has_its_own_body_limit() -> None:
     assert "import to_api {args[0]}" in general
 
 
+def test_a_general_body_is_taken_in_whole_before_the_api_hears_of_it() -> None:
+    """Audit 28-12, B1: the api answers 8 requests at once (gthread, 2 x 4), and a body that
+    came in a byte at a time held one each. Caddy takes a general body in first, up to that
+    route's own limit. An upload is not buffered (the limit in memory for anyone who asks);
+    `SessionAuth` and the device token refuse an unknown caller before its body is read."""
+    assert "request_buffers {args[1]}" in block("(to_api) {")
+    general = code(handle_block("handle {")).splitlines()
+    upload = code(handle_block("handle @documentUpload {")).splitlines()
+    assert "\t\timport to_api {args[0]} {$BRIEVIE_MAX_BODY_BYTES}" in general
+    assert "\t\timport to_api {args[0]} 0" in upload
+    assert "unlimited" not in code(CADDYFILE)
+
+
+def test_a_slow_connection_ends_and_a_slow_phone_does_not() -> None:
+    server = block("servers :{$BRIEVIE_CADDY_HTTPS:443} {")
+    limits = [line.split() for line in code(server.split("timeouts {")[1]).splitlines()]
+    limits = [line for line in limits if line and line != ["}"]]
+    # Never a hard limit on a whole body or answer (`read_body`, `write`): it would cut a
+    # large scan on a slow phone and the download of an export.
+    assert limits == [["read_header", "15s"], ["read_body_idle", "30s", "8192"]]
+    upload = handle_block("handle @documentUpload {")
+    match = re.search(r"timeouts \{\s*read_timeout (\d+)m (\d+)\s*\}", upload)
+    assert match
+    minutes, rate = int(match.group(1)), int(match.group(2))
+    assert minutes >= 1
+    # A weak uplink of 256 kbit/s is 32,000 bytes a second: well above the rate asked.
+    assert 1024 <= rate <= 32_000 // 3
+    assert "write_timeout" not in code(CADDYFILE)
+
+
 def test_the_environment_lists_pass_the_upload_limit_to_caddy_api_and_intake() -> None:
     for process in ("caddy", "api", "intake"):
         names = (ONE / "env" / process).read_text().split()
@@ -125,7 +155,7 @@ def test_every_proxy_to_the_api_sets_the_three_edge_headers() -> None:
     ):
         assert line in to_api, line
     # Both limits go through it, and the one site imports the routes.
-    assert code(CADDYFILE).count("import to_api {args[0]}") == 2
+    assert code(CADDYFILE).count("import to_api {args[0]} ") == 2
     assert "import brievie_routes" in site_home()
 
 
