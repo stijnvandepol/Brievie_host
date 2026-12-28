@@ -4437,8 +4437,8 @@ msgid "Maak eerst een label."
 msgstr "Maak eerst een label."
 
 #: src/components/ai-send-log.tsx
-msgid "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."
-msgstr "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."
+msgid "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef."
+msgstr "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef."
 
 #: src/components/rule-sentence.ts
 msgid "Mail"

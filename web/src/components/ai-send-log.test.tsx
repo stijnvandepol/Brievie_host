@@ -143,7 +143,9 @@ describe("Verzendlogboek AI", () => {
     expect(await screen.findByText("Er staat nog niets in het verzendlogboek.")).toBeVisible();
     // The log can also look empty because the server left rows out.
     expect(
-      screen.getByText("Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."),
+      screen.getByText(
+        "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef.",
+      ),
     ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Meer laden" })).not.toBeInTheDocument();
   });

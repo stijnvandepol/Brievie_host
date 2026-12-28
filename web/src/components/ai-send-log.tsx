@@ -125,7 +125,7 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
  * what was sent or why not, and how many values were masked. Never text, names or a key:
  * the server keeps none of that. Newest first, "Meer laden" for the next page (keyset: the
  * last row's time and id). The server leaves out that a letter was kept home when the
- * administrator may not see it; the last line says so.
+ * administrator may not see it or it is in the trash; the last line says so.
  */
 export function AiSendLog({ workspaceId }: { workspaceId: string }) {
   const log = useInfiniteQuery({
@@ -194,7 +194,7 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
       ) : null}
       {log.data ? (
         <p className="muted">
-          {t`Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef.`}
+          {t`Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef.`}
         </p>
       ) : null}
     </section>

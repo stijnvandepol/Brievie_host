@@ -20,7 +20,8 @@ Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
   waarom. De tekst stond er niet. Maar een beheerder kon een label op "Nooit naar AI" zetten en een
   regel maken die het geeft bij een woord of afzender. Het logboek liet dan zien in welke nieuwe
   brieven dat woord stond. Nu ziet een beheerder alleen nog dat een brief niet verstuurd is als hij
-  die brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds. Werk bij naar 0.10.3; meer
+  die brief mag zien. Staat een brief in de prullenbak of is hij gewist, dan staat het er voor
+  niemand meer. Wat wel verstuurd is, ziet elke beheerder nog steeds. Werk bij naar 0.10.3; meer
   hoef je niet te doen. Het geldt dan ook voor wat er al in het logboek stond.
 
 ### Opgelost
