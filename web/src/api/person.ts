@@ -4,7 +4,7 @@ import { clearDismissed } from "../duplicate-notice";
 import { clearLetterGone } from "../lost-letter";
 import { resetSearch } from "../search-term";
 import { clearUndo } from "../undo-trash";
-import { clearUploads } from "../upload-queues";
+import { clearUnsent, clearUploads } from "../upload-queues";
 import { dropLateAnswers } from "./client";
 import { meQuery, setupStatusQuery } from "./queries";
 import type { components } from "./schema";
@@ -59,6 +59,8 @@ export function forgetAtLogin(queryClient: QueryClient): void {
 export function signedIn(queryClient: QueryClient, user: User): boolean {
   const samePerson = lastPerson.get(queryClient) === user.id;
   forgetPerson(queryClient);
+  // How many files did not go is for the person who chose them.
+  if (!samePerson) clearUnsent();
   lastPerson.set(queryClient, user.id);
   queryClient.setQueryData(meQuery.queryKey, user);
   return samePerson;
@@ -77,6 +79,7 @@ export function checkPerson(queryClient: QueryClient, history: RouterHistory): v
   lastPerson.set(queryClient, user.id);
   if (before === undefined || before === user.id) return;
   forgetTheRest(queryClient);
+  clearUnsent();
   // A reset, not a removal: a page that is open keeps showing the data of a removed query.
   void queryClient.resetQueries({ predicate: (query) => query.queryHash !== ME });
   history.replace("/");

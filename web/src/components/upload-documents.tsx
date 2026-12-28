@@ -5,7 +5,7 @@ import { Button } from "react-aria-components";
 import { ApiFailure, api, errorMessage } from "../api/client";
 import { meQuery } from "../api/queries";
 import { isSessionEnded } from "../api/session-expiry";
-import { queueDone, queueStarted } from "../upload-queues";
+import { clearUnsent, noteUnsent, queueDone, queueStarted } from "../upload-queues";
 import { DOCUMENT_TYPES, typeLabel } from "./document-table";
 import { Badge, CheckRow, MessageBar } from "./ui";
 
@@ -40,6 +40,9 @@ type Item = {
 /** The files of one person that are still to go. Only that person's session may send them. */
 type Queue = {
   waiting: Item[];
+  /** The keys of the files that did not leave: waiting, or the server is still being asked
+   * who is signed in. Emptied when they are counted, so none counts twice. */
+  notSent: Set<string>;
   busy: number;
   /** The session ended: nothing more is sent. */
   ended: boolean;
@@ -95,11 +98,13 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
       current.map((item) => (item.key === key ? { ...item, ...change } : item)),
     );
 
-  /** The session is over: this file and the waiting ones are not sent, and not kept. */
-  const endQueue = (current: Queue, item: Item) => {
-    const left = new Set([item, ...current.waiting].map(({ key }) => key));
+  /** The session is over: what did not leave is not sent, and not kept. */
+  const endQueue = (current: Queue) => {
+    const left = new Set(current.notSent);
     current.ended = true;
     current.waiting = [];
+    current.notSent.clear();
+    noteUnsent(owner.current, left.size);
     setItems((all) =>
       all.map((one) =>
         left.has(one.key)
@@ -110,6 +115,7 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
   };
 
   const upload = async (current: Queue, item: Item) => {
+    let left = false;
     try {
       // Asked before every file: somebody else can have signed in, also in another tab, and
       // the file would go along with their session.
@@ -120,9 +126,11 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
         return;
       }
       if (!user || current.ended) {
-        endQueue(current, item);
+        endQueue(current);
         return;
       }
+      current.notSent.delete(item.key);
+      left = true;
       await send(workspaceId, item);
       if (current.forgotten) return;
       update(item.key, {
@@ -133,9 +141,16 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
       });
       void queryClient.invalidateQueries({ queryKey: ["workspaces", workspaceId] });
     } catch (error) {
-      if (current.forgotten) return;
-      if (isSessionEnded(error)) endQueue(current, item);
-      else update(item.key, { state: "failed", message: errorMessage(error) });
+      // Ended while the server was still being asked: this file is already counted.
+      if (current.forgotten || (current.ended && !left)) return;
+      if (isSessionEnded(error)) {
+        // Refused, so it did not arrive either.
+        current.notSent.add(item.key);
+        endQueue(current);
+        return;
+      }
+      current.notSent.delete(item.key);
+      update(item.key, { state: "failed", message: errorMessage(error) });
     }
   };
 
@@ -157,12 +172,15 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
     if (!current || current.ended || current.forgotten) {
       const fresh: Queue = {
         waiting: [],
+        notSent: new Set(),
         busy: 0,
         ended: false,
         forgotten: false,
         forget: () => {
           fresh.forgotten = true;
           fresh.waiting = [];
+          noteUnsent(owner.current, fresh.notSent.size);
+          fresh.notSent.clear();
           setItems([]);
         },
       };
@@ -171,11 +189,13 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
     }
     queueStarted(current.forget);
     current.waiting.push(...added);
+    for (const { key } of added) current.notSent.add(key);
     pump(current);
   };
 
   const start = (added: Item[]) => {
     // Files are chosen again: what was not uploaded before is no longer news.
+    clearUnsent();
     setItems((all) => [...all.filter((item) => item.state !== "unsent"), ...added]);
     enqueue(added);
   };

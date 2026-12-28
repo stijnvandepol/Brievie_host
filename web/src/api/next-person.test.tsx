@@ -486,13 +486,31 @@ describe("the upload queue of the person before", () => {
     await finishTheFirstThree(uploads);
     expect(uploads.sent).toHaveLength(3);
     expect(document.body).not.toHaveTextContent("brief-");
+    expect(screen.queryByText(/niet geüpload/)).not.toBeInTheDocument();
   });
 
-  // Also for Mara: the queue was forgotten with the rest at the login screen.
-  it.each([
+  const NOTE =
+    "Het uploaden stopte omdat je niet meer was ingelogd. 2 bestanden zijn niet geüpload. Kies ze opnieuw. Controleer ook of je andere bestanden zijn aangekomen.";
+
+  /** Only the person who chose the files hears how many did not go, and only once. */
+  async function hearsAboutTheRest(app: Opened, who: "mara" | "bram") {
+    if (who === "bram") {
+      expect(screen.queryByText(/niet geüpload/)).not.toBeInTheDocument();
+      return;
+    }
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    act(() => app.history.push(`/w/${workspace.id}/zoeken`));
+    await screen.findByRole("heading", { level: 1, name: "Zoeken" });
+    expect(screen.queryByText(/niet geüpload/)).not.toBeInTheDocument();
+  }
+
+  const nextInThisTab = [
     ["bram", "Mijn post"],
     ["mara", "Archief"],
-  ] as const)("sends nothing more after %s signs in in this tab", async (who, page) => {
+  ] as const;
+
+  // Also for Mara: the queue was forgotten with the rest at the login screen.
+  it.each(nextInThisTab)("sends nothing more after %s signs in in this tab", async (who, page) => {
     const { app, uploads } = await maraUploads();
     await sessionExpires();
     await signIn(app, who);
@@ -500,6 +518,32 @@ describe("the upload queue of the person before", () => {
     await finishTheFirstThree(uploads);
     expect(uploads.sent).toHaveLength(3);
     expect(document.body).not.toHaveTextContent("brief-");
+    await hearsAboutTheRest(app, who);
+  });
+
+  it.each(nextInThisTab)("that finds the session over tells only Mara (%s)", async (who, page) => {
+    const { app, uploads } = await maraUploads();
+    session = null;
+    // The queue asks who is signed in for the next file, and the page asks its lists again.
+    await uploads.accept("brief-1.pdf");
+    await screen.findByRole("heading", { level: 1, name: "Inloggen" });
+    await signIn(app, who);
+    await screen.findByRole("heading", { level: 1, name: page });
+    await hearsAboutTheRest(app, who);
+    expect(uploads.sent).toHaveLength(3);
+  });
+
+  it("tells Mara also when another page was open when the session ended", async () => {
+    const { app, uploads } = await maraUploads();
+    act(() => app.history.push(`/w/${workspace.id}/mijn-post`));
+    await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+    session = null;
+    await uploads.accept("brief-1.pdf");
+    await screen.findByRole("heading", { level: 1, name: "Inloggen" });
+    await signIn(app, "mara");
+    await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+    await hearsAboutTheRest(app, "mara");
+    expect(uploads.sent).toHaveLength(3);
   });
 
   it("sends nothing more once the person is forgotten, as after signing out", async () => {
