@@ -18,6 +18,12 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   die brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds. Werk bij naar 0.10.3; meer
   hoef je niet te doen. Het geldt dan ook voor regels die al in het logboek stonden.
 
+### Opgelost
+
+- **Een nieuwe brief is na een stroomstoring niet leeg.** Viel de stroom uit vlak na het opslaan, dan
+  kon een pagina leeg zijn terwijl Brievie al had gezegd dat hij bewaard was. Brievie wacht nu tot de
+  pagina echt op de schijf staat.
+
 ## [0.10.2] - 2026-12-27
 
 Een lek in de webinterface is gedicht. Gebruiken meer mensen dezelfde browser? Werk dan snel bij.
