@@ -17,7 +17,9 @@ from procrastinate.contrib.django import app as procrastinate_app
 
 from apps.pipeline import jobs, send_log
 from apps.pipeline.choices import AI_TASKS
+from apps.pipeline.errors import PermanentError
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
+from apps.pipeline.own_network import AddressRefusedError
 from apps.pipeline.settings_service import SHARED_CODES, shared_items
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
@@ -184,6 +186,21 @@ def test_each_try_says_what_went_readable_in_it(ws_a: Workspace) -> None:
     run(ws_a, make_document(ws_a), provider)
 
     assert shared_of_the_rows(ws_a) == [("failed", EVERYTHING), ("sent", [])]
+
+
+@pytest.mark.usefixtures("without_preset_rules")
+def test_a_refused_address_leaves_no_row_as_nothing_left(ws_a: Workspace) -> None:
+    """`failed` says that text may have left; a local service whose name leads off the own
+    network was never connected to."""
+    own_network(ws_a)
+    provider = FakeProvider(AddressRefusedError())
+    provider.name = "local"
+    document = make_document(ws_a)
+
+    with pytest.raises(PermanentError, match="ai_address_refused"):
+        run(ws_a, document, provider)
+
+    assert shared_of_the_rows(ws_a) == []
 
 
 @pytest.mark.parametrize("shared", [["numbers", "Zorg"], ["Jan de Vries"], "numbers"])

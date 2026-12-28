@@ -33,7 +33,14 @@ from apps.pipeline.models import (
     AISettings,
     default_ai_tasks,
 )
-from apps.pipeline.providers import AnthropicProvider, LLMProvider, OpenAICompatibleProvider
+from apps.pipeline.own_network import OwnNetworkTransport
+from apps.pipeline.providers import (
+    READ_SECONDS,
+    TOTAL_SECONDS,
+    AnthropicProvider,
+    LLMProvider,
+    OpenAICompatibleProvider,
+)
 from apps.workspaces.keys import workspace_key
 
 DEFAULT_SUPPLIER = "mistral"
@@ -1815,6 +1822,21 @@ def provider_for(workspace_id: UUID) -> LLMProvider | None:
         if api_key is None:
             raise PermanentError("ai_not_configured")
     provider: LLMProvider
+    if settings.mode == AISettings.Mode.LOCAL:
+        if settings.api != AISettings.Api.OPENAI:
+            # `resolve` never stores this: only the pinned client may be used here.
+            raise PermanentError("ai_not_configured")
+        local = OpenAICompatibleProvider(
+            base_url=settings.base_url,
+            api_key=api_key,
+            model=settings.model,
+            # Where the name leads is judged at every request, not here.
+            transport=OwnNetworkTransport(call_seconds=TOTAL_SECONDS, read_seconds=READ_SECONDS),
+        )
+        # Stored on every proposal, which every member reads: the address on the own
+        # network is nobody's business (as in `status`).
+        local.name = LOCAL_PROVIDER_NAME
+        return local
     if settings.api == AISettings.Api.ANTHROPIC:
         provider = AnthropicProvider(
             base_url=settings.base_url, api_key=api_key, model=settings.model
@@ -1823,10 +1845,6 @@ def provider_for(workspace_id: UUID) -> LLMProvider | None:
         provider = OpenAICompatibleProvider(
             base_url=settings.base_url, api_key=api_key, model=settings.model
         )
-    if settings.mode == AISettings.Mode.LOCAL:
-        # Stored on every proposal, which every member reads: the address on the own
-        # network is nobody's business (as in `status`).
-        provider.name = LOCAL_PROVIDER_NAME
     return provider
 
 
@@ -1895,7 +1913,8 @@ def is_on_own_network(url: str) -> bool:
 
     A Compose service name (no dot), `localhost`, a `.local` name, or a literal
     loopback or private address. Other names are refused: they could resolve
-    anywhere.
+    anywhere. Where an accepted name really leads is judged at every request
+    (`apps.pipeline.own_network`).
     """
     parts = urlsplit(url)
     host = parts.hostname

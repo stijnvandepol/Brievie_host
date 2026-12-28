@@ -314,6 +314,31 @@ def test_local_is_checked_again_before_use(ws_a: Workspace) -> None:
     assert excinfo.value.code == "ai_not_configured"
 
 
+def test_local_goes_through_the_pinned_client_only(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit 28-12, B3: the name passes when it is saved; where it leads is judged at each
+    request, before anything is sent."""
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        settings_service.configure(
+            workspace_id=ws_a.id, mode="local", base_url="http://ollama:11434/v1",
+            model="qwen", api_key=None,
+        )  # fmt: skip
+        built = settings_service.provider_for(ws_a.id)
+        assert built is not None
+        # The row changed behind our back: the other client knows no pin.
+        AISettings.objects.update(api="anthropic")
+        with pytest.raises(PermanentError, match="ai_not_configured"):
+            settings_service.provider_for(ws_a.id)
+
+    monkeypatch.setattr(
+        "apps.common.outbound.socket.getaddrinfo",
+        lambda *args, **kwargs: [(0, 0, 0, "", ("93.184.215.14", 11434))],
+    )
+    with pytest.raises(PermanentError, match="ai_address_refused"):
+        built.extract(ExtractionRequest("De brief"))
+
+
 def test_unknown_mode_is_refused(ws_a: Workspace) -> None:
     with workspace_context(ws_a.id, actor=SYSTEM), pytest.raises(ValueError, match="mode"):
         settings_service.configure(

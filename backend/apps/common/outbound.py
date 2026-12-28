@@ -1,14 +1,17 @@
 """The one guarded way out for an integration (export-integration spec S 5.2).
 
 Every outgoing call of an integration (Paperless, the webhook, later SMTP and IMAP) asks
-here where it may go and goes there through the pinned client; the AI providers keep their
-own client (aligning them is a follow-up).
+here where it may go and goes there through the pinned client. So does the AI on the own
+network (`judge_own_network`, through `apps.pipeline.own_network`); an AI service on the
+internet keeps its own client.
 
-Two parts:
+The parts:
 
 - `judge_address(url, resolved, own_addresses, ...)` is pure: no socket, no Django. It says
   whether a URL may be called, given every address its name resolved to and every address
   of the container itself, and which address the connection is pinned to.
+- `judge_own_network(url, resolved)` is pure too, with the opposite question: only an address
+  on the own network will do.
 - `call(...)` is the impure part: it resolves the name once, judges, and makes exactly one
   request to the judged address. The TLS handshake carries the name (SNI) and the
   certificate is checked against the name; the Host header carries the name. A second
@@ -95,7 +98,9 @@ type Address = ipaddress.IPv4Address | ipaddress.IPv6Address
 @dataclass(frozen=True)
 class Verdict:
     """Whether a URL may be called. `code` is "" when it may; `reason` is one word for
-    tests and logs (never the address); `address` is the one address to connect to."""
+    tests and logs (never the address); `address` is the one address to connect to.
+    `others`: judged addresses of the same name to try, in order, when no connection to
+    `address` can be made (`judge_own_network` only)."""
 
     code: str
     reason: str
@@ -103,6 +108,7 @@ class Verdict:
     host: str = ""
     port: int = 0
     address: str = ""
+    others: tuple[str, ...] = ()
 
     @property
     def allowed(self) -> bool:
@@ -278,6 +284,52 @@ def judge_address(
     )
 
 
+def _on_own_network(address: Address) -> bool:
+    """Loopback, a private range or CGNAT (`PRIVATE_NETWORKS`). Not link-local (a cloud's
+    metadata service), and no IPv6 form that leads to an IPv4 address elsewhere (6to4,
+    Teredo, NAT64)."""
+    if address.version == 6 and address in NAT64:
+        return False
+    if any(address in net for net in ALWAYS_REFUSED if net.version == address.version):
+        return False
+    plain = _plain(address)
+    return plain.is_loopback or _is_private(plain)
+
+
+def judge_own_network(url: str, resolved: Sequence[str]) -> Verdict:
+    """Whether `url` leads to a host on the own network, with `resolved` every A/AAAA answer
+    for its host: for the AI that promises that the text stays there.
+
+    Only the answers on the own network count, and the connection is pinned to those: a name
+    at home often has a public IPv6 address too, which is then never dialled. None of them
+    on the own network refuses the name. Plain http is allowed, as it is inside the network.
+    The container itself (loopback) is allowed: nothing leaves through it."""
+    target = parse_target(url)
+    if isinstance(target, Verdict):
+        return target
+    if not resolved:
+        return _refused("no_address", UNREACHABLE)
+    kept: list[str] = []
+    for text in resolved:
+        try:
+            address = ipaddress.ip_address(text)
+        except ValueError:
+            continue
+        if _on_own_network(address):
+            kept.append(str(address))
+    if not kept:
+        return _refused("not_own_network")
+    return Verdict(
+        code="",
+        reason="allowed",
+        scheme=target.scheme,
+        host=target.host,
+        port=target.port,
+        address=kept[0],
+        others=tuple(kept[1:]),
+    )
+
+
 def failure_for_status(status: int) -> str:
     """The failure code of an HTTP answer; "" for any 2xx."""
     if 200 <= status < 300:
@@ -339,7 +391,8 @@ class _DeadlineStream(httpcore.NetworkStream):
 
 
 class PinnedBackend(httpcore.NetworkBackend):
-    """httpcore's network backend that dials one judged address for one origin.
+    """httpcore's network backend that dials one judged address for one origin (or, with
+    `others`, the next judged one when no connection can be made).
 
     httpcore asks for the origin's name and port; this dials `address` instead, and refuses
     any other origin and any unix socket. TLS then starts on that connection with the
@@ -354,10 +407,11 @@ class PinnedBackend(httpcore.NetworkBackend):
         *,
         deadline: float,
         inner: httpcore.NetworkBackend | None = None,
+        others: Sequence[str] = (),
     ) -> None:
         self._host = host.lower()
         self._port = port
-        self._address = address
+        self._addresses = (address, *others)
         self._deadline = deadline
         self._inner = inner or httpcore.SyncBackend()
         self.dialled: list[tuple[str, int]] = []
@@ -372,13 +426,20 @@ class PinnedBackend(httpcore.NetworkBackend):
     ) -> httpcore.NetworkStream:
         if host.lower().strip("[]") != self._host.strip("[]") or port != self._port:
             raise httpcore.ConnectError("not the judged origin")
-        left = self._deadline - time.monotonic()
-        if left <= 0:
-            raise httpcore.ConnectTimeout("the call took too long")
-        limit = min(CONNECT_SECONDS, left) if timeout is None else min(timeout, left)
-        self.dialled.append((self._address, port))
-        stream = self._inner.connect_tcp(self._address, port, limit, local_address)
-        return _DeadlineStream(stream, self._deadline)
+        for index, address in enumerate(self._addresses, start=1):
+            left = self._deadline - time.monotonic()
+            if left <= 0:
+                raise httpcore.ConnectTimeout("the call took too long")
+            limit = min(CONNECT_SECONDS, left) if timeout is None else min(timeout, left)
+            self.dialled.append((address, port))
+            try:
+                stream = self._inner.connect_tcp(address, port, limit, local_address)
+            except (httpcore.ConnectError, httpcore.ConnectTimeout):
+                if index == len(self._addresses):
+                    raise
+                continue
+            return _DeadlineStream(stream, self._deadline)
+        raise httpcore.ConnectError("no address")
 
     def connect_unix_socket(
         self,
@@ -405,7 +466,7 @@ def tls_context(ca_pem: str = "") -> ssl.SSLContext:
 @dataclass(frozen=True)
 class Answer:
     """What a call came back with: a failure code ("" for a 2xx), the status (0 when no
-    answer came), and at most `READ_CAP` bytes of the body, for the caller only."""
+    answer came), and at most the read cap of the body, for the caller only."""
 
     code: str
     status: int = 0
@@ -443,12 +504,15 @@ def pinned_request(
     body: bytes = b"",
     ca_pem: str = "",
     call_seconds: float = CALL_SECONDS,
+    read_seconds: float | None = None,
+    read_cap: int = READ_CAP,
     backend: httpcore.NetworkBackend | None = None,
 ) -> Answer:
     """One request to `verdict.address` for `url`, whose origin must be the verdict's.
 
     Exactly one connection, no retry, HTTP/1.1, no redirect followed, the body read up to
-    `READ_CAP`. A failure comes back as a code, never as an exception, and never with the
+    `read_cap`. `read_seconds`: the longest wait for one piece of the answer (default: the
+    whole call). A failure comes back as a code, never as an exception, and never with the
     URL or the body in a message."""
     if not verdict.allowed:
         return Answer(REFUSED_ADDRESS)
@@ -465,14 +529,23 @@ def pinned_request(
         return Answer(REFUSED_ADDRESS)
     deadline = time.monotonic() + call_seconds
     pinned = PinnedBackend(
-        verdict.host, verdict.port, verdict.address, deadline=deadline, inner=backend
+        verdict.host,
+        verdict.port,
+        verdict.address,
+        deadline=deadline,
+        inner=backend,
+        others=verdict.others,
     )
     sent = request_headers(verdict, method, headers, body)
     try:
         context = tls_context(ca_pem) if verdict.scheme == "https" else None
     except (ssl.SSLError, ValueError):
         return Answer(TLS_FAILED)
-    timeouts = {"connect": CONNECT_SECONDS, "read": call_seconds, "write": call_seconds}
+    timeouts = {
+        "connect": CONNECT_SECONDS,
+        "read": call_seconds if read_seconds is None else read_seconds,
+        "write": call_seconds,
+    }
     try:
         with (
             httpcore.ConnectionPool(
@@ -493,7 +566,7 @@ def pinned_request(
             ) as response,
         ):
             status = response.status
-            received, truncated = _read_capped(response.iter_stream(), deadline)
+            received, truncated = _read_capped(response.iter_stream(), deadline, read_cap)
     except httpcore.TimeoutException:
         return Answer(TIMEOUT)
     except (httpcore.ConnectError, httpcore.NetworkError, httpcore.ProtocolError) as error:
@@ -525,13 +598,13 @@ def request_headers(
     return sent
 
 
-def _read_capped(chunks: Iterator[bytes], deadline: float) -> tuple[bytes, bool]:
-    """At most `READ_CAP` bytes; the rest is never read (closing the response drops it)."""
+def _read_capped(chunks: Iterator[bytes], deadline: float, cap: int) -> tuple[bytes, bool]:
+    """At most `cap` bytes; the rest is never read (closing the response drops it)."""
     received = bytearray()
     for chunk in chunks:
         received += chunk
-        if len(received) >= READ_CAP:
-            return bytes(received[:READ_CAP]), True
+        if len(received) >= cap:
+            return bytes(received[:cap]), True
         if time.monotonic() > deadline:
             raise httpcore.ReadTimeout("the call took too long")
     return bytes(received), False
@@ -638,6 +711,7 @@ __all__ = [
     "judge",
     "judge_address",
     "judge_one",
+    "judge_own_network",
     "parse_target",
     "pinned_request",
     "resolve",
