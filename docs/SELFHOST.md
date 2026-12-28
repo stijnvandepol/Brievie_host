@@ -2239,12 +2239,17 @@ and says so). `postgres-patch.yml` has the `guard` job on the pull request (no t
 secret) and, on every push to `main`, a `detect` job that recognises the squash of the App's
 merged pull request; only then the `tag` job runs in the environment `patch-bot`, checks the
 commit again (guard with the parent's code, `main` was the last release, one version
-everywhere, PGDG's newest pin) and the App creates the tag `vX.Y.(Z+1)`. `release.yml` builds,
-scans, pushes and attests as for every release. You get GitHub's release notification.
+everywhere, PGDG's newest pin) and the App creates the tag `vX.Y.(Z+1)`. `release.yml` waits until
+CI passed on that commit, then builds, scans, pushes and attests as for every release. You get GitHub's release notification.
 A hotfix of your own waits for the bot's pull request (or a pin moved by hand) when PGDG
 published a newer minor; "Re-run all jobs" of a half-failed release after PGDG published fails
 at `check` (re-run the failed jobs only); the run by hand of `release.yml` needs PGDG to be
 reachable.
+
+A release, yours or the bot's, comes only from a tested commit: it is on `main` or a `release/...`
+branch, and `ci.yml` passed on a push of exactly that commit. A scheduled run, a run by hand and a
+pull request's run do not count. `release.yml` waits at most 45 minutes for a CI run that still
+goes; after a failed one, re-run CI and then the failed jobs of the release.
 
 This is NOT set up by the repository. Do it once, in this order; until then a newer minor makes
 the scheduled run fail and open an issue (`audit-failed`), which is the reminder.

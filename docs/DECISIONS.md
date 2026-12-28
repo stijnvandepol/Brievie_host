@@ -7301,3 +7301,22 @@ Found by the research into making AI use configurable (22 December). No new depe
   it: another administrator who changes that in between gets a row with the newer choice.
 - **More care words** in the start set, for new labels only. "Diagnose" is left out: a garage
   writes it too.
+
+## 2026-12-28: a release only from a tested commit
+
+Found by the audit of 28 December. A tag on any commit was published, tested or not.
+
+- **`release.yml` asks for a green CI run of the tagged commit**, in job `check`, before anything is
+  built (`.github/scripts/release-tested.py`, `actions: read` on that job only), and the commit must
+  be on `main` or a `release/...` branch. `ci.yml` therefore also runs on a push to `release/**`.
+- **Only a push run counts.** A scheduled run and one by hand skip the jobs that judge the code and
+  are green all the same; a pull request's run tests the merge with its base.
+- **It waits for a run that still goes** (45 minutes), since the PostgreSQL bot tags right after its
+  merge. Not chosen: failing at once (every bot release would need a hand).
+- **A script of its own**, not a rule of `release-check.py`: that one also runs without a token
+  (before a tag, in the bot's `tag` job, in the tests), and needs no flag to skip this.
+- **The bot's branch `release/postgres-patch` is left out** of both: its pull request runs CI, and
+  its release comes from `main`.
+- **`setup-node` in `ci.yml` keeps no cache.** With a release branch as trigger zizmor reports it
+  (cache poisoning), and a run that decides about a release should not build on an earlier one. Cost:
+  every `web` run downloads its packages.

@@ -10,6 +10,13 @@ name: Release
 # pushes the tag vX.Y.(Z+1) of the merge commit, under a ruleset exception that allows
 # nothing else. The owner gets the release notification. Every other tag is the owner's.
 #
+# Only a tested commit is released: job `check` stops, before anything is built or published,
+# unless the tagged commit is on main or a release/... branch of this repository AND the
+# workflow CI has a completed, successful run of a push of exactly that commit
+# (.github/scripts/release-tested.py; the right `actions: read` is for that step only). A CI run
+# that still goes is waited for, at most 45 minutes: the bot tags right after its merge. After a
+# failed CI: re-run CI, then the failed jobs here. A run by hand of this workflow skips the step.
+#
 # On such a tag this workflow publishes ONE image, ghcr.io/<owner>/brievie (PostgreSQL, the
 # proxy and the application in one container). It builds the backend layer it is made on in
 # a throw-away registry on the runner (never pushed to GHCR: only brievie is published), builds
@@ -60,14 +67,17 @@ jobs:
   # pin is the newest minor of PGDG's signed index (also on a run by hand: that is the proof).
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 60
     permissions:
       contents: read
+      actions: read
     outputs:
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # Every branch: the last step asks which of them hold the tagged commit.
+          fetch-depth: 0
           persist-credentials: false
       - name: PGDG's package index, checked against the pinned key
         run: python3 .github/scripts/postgres-minor.py fetch "$RUNNER_TEMP/pgdg"
@@ -84,6 +94,12 @@ jobs:
             --packages "$RUNNER_TEMP/pgdg/Packages-amd64" --packages "$RUNNER_TEMP/pgdg/Packages-arm64" \
             >>"$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/notes.md"
+      - name: The tagged commit is on main or a release branch, and CI passed on it
+        if: ${{ github.event_name == 'push' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: python3 .github/scripts/release-tested.py --repo "$REPO" --wait 45
 
   # The brievie image on each architecture, on a runner of that architecture: plain
   # `docker build` (no buildx builder of its own, so FROM finds the backend image built just
