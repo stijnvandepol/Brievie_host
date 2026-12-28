@@ -159,9 +159,13 @@ def test_folder_parent_id_is_nullable_uuid() -> None:
 Contract = dict[str, dict[str, dict[str, object]]]
 
 FIXTURES = Path(__file__).parent / "fixtures"
-# What each released app was built against: an app of 1b and one of 1c must both keep
-# working against this server.
-RELEASED = {"1b": FIXTURES / "openapi_1b.json", "1c": FIXTURES / "openapi_1c.json"}
+# What each released app was built against: an app of 1b, of 1c and of every release since
+# 0.10.2 must keep working against this server. A release adds its own (CONTRIBUTING.md).
+RELEASED = {
+    "1b": FIXTURES / "openapi_1b.json",
+    "1c": FIXTURES / "openapi_1c.json",
+    "0.10.2": FIXTURES / "openapi_0_10_2.json",
+}
 
 
 def read_contract(path: Path) -> Contract:
