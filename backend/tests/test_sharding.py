@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tests.sharding import WEIGHTS, assign, parse_shard
+from tests.sharding import WEIGHTS, assign, parse_shard, weigh
 
 
 def test_every_file_is_in_exactly_one_shard() -> None:
@@ -24,6 +24,11 @@ def test_the_shards_are_close_in_weight() -> None:
 def test_the_split_does_not_depend_on_the_order() -> None:
     weights = {"a.py": 3.0, "b.py": 3.0, "c.py": 1.0}
     assert assign(weights, 2) == assign(dict(reversed(weights.items())), 2)
+
+
+def test_a_file_without_a_measurement_weighs_the_median() -> None:
+    known = {"a.py": 1.0, "b.py": 4.0, "c.py": 90.0}
+    assert weigh(["a.py", "new.py"], known) == {"a.py": 1.0, "new.py": 4.0}
 
 
 @pytest.mark.parametrize("value", ["0/6", "7/6", "x/6"])
