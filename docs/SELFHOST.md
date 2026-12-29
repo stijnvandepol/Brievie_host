@@ -984,8 +984,8 @@ real hardware, an update with a remote destination, and two releases in a row ov
   all memory, the whole machine suffers. On a machine that does more than Brievie, add
   `mem_limit: 2g` under the service `brievie`. Not less: reading one PDF may take up to 1.5 GB, and
   the files in `/run` and `/tmp` count too. Above the limit Docker stops a process or the container,
-  and it starts again. Not measured on a NAS yet. Some Synology kernels do not support the limit; Docker
-  then says so when it starts.
+  and it starts again. **Niet getest** on a NAS. Some Synology kernels do not support the limit;
+  Docker then says so when it starts.
 - **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
   shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 
