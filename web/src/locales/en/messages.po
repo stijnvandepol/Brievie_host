@@ -2513,8 +2513,8 @@ msgid "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones geko
 msgstr "The HTTPS port differs from the last start, and iPhones are paired. A paired iPhone looks for the server at the address and port of its pairing. Pair it again if it no longer finds Brievie, or put the old port back."
 
 #: src/routes/backup.tsx
-msgid "De instellingen voor de back-up spreken elkaar tegen: je kunt een map óf een adres instellen, niet allebei."
-msgstr "The backup settings contradict each other: you can set a folder or an address, not both."
+msgid "De instellingen voor de back-up kloppen niet. Kies een map of een adres, niet allebei. Een adres begint met rest: of s3: en er staat geen gebruikersnaam of wachtwoord in."
+msgstr "The backup settings are not right. Choose a folder or an address, not both. An address starts with rest: or s3: and holds no user name or password."
 
 #: src/components/page.tsx
 msgid "De klok van de server loopt niet gelijk. Inloggen met een code kan dan mislukken."
@@ -3375,6 +3375,10 @@ msgstr "Nobody has agreed to this AI service yet. Nothing leaves until an admin 
 #: src/components/backup-warning.tsx
 msgid "Er is nog geen back-up gelukt."
 msgstr "No backup has succeeded yet."
+
+#: src/components/backup-warning.tsx
+msgid "Er is nog geen back-up gemaakt: de eerste komt op {when}."
+msgstr "No backup has been made yet: the first one comes on {when}."
 
 #: src/routes/backup.tsx
 msgid "Er is nog geen back-up ingesteld. Zonder back-up zijn je documenten weg als de schijf van deze server kapotgaat."
@@ -6855,6 +6859,10 @@ msgstr "Does the name of a label hold something that must become a code, or a de
 #: src/routes/scan-folder.tsx
 msgid "Stand"
 msgstr "State"
+
+#: src/components/backup-warning.tsx
+msgid "Stand van de back-up"
+msgstr "Backup status"
 
 #: src/components/audit-codes.ts
 msgid "Standaard bewaartermijn gewijzigd"

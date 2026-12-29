@@ -175,8 +175,11 @@ folder on the system disk, and the "back-up" would sit next to the data it shoul
 - A server admin makes a back-up at once with "Nu back-uppen" under **Account, Back-up**, and
   sees the last back-up, its size, the last error and the destination (no credentials).
 - Every other page of the web interface warns a server admin when no back-up destination is set,
-  when the folder is not ready (a disk that was not connected at the start), when the last good
-  back-up is more than 36 hours old, or when the last attempt failed. Only the first can be hidden, until you sign out or close the tab. Somebody who never signs in sees no warning.
+  when the settings contradict each other or hold an address Brievie cannot use, when the folder is
+  not ready (a disk that was not connected at the start), when the last good back-up is more than 36
+  hours old, when the last attempt failed, or when none has succeeded yet. On a new installation
+  it says, without alarm, when the first back-up comes. That and "no destination" can be hidden,
+  until you sign out or close the tab. Somebody who never signs in sees no warning.
 - `docker compose exec brievie brievie-manage backup_status` shows the same in a terminal, and
   `brievie-manage backup_status --list` lists the back-ups on the destination with their
   number, date and whether each is complete, and the label of a safety back-up made by an

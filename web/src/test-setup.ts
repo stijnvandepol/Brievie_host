@@ -2,7 +2,7 @@ import "./test-locale";
 import "@testing-library/jest-dom/vitest";
 import { cleanup, configure } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, expect } from "vitest";
-import { clearNoBackupHidden } from "./backup-warning";
+import { clearHiddenBackupProblems } from "./backup-warning";
 import { setLocale } from "./i18n";
 import { resetSearch } from "./search-term";
 import { settleApps } from "./test-apps";
@@ -24,7 +24,7 @@ afterEach(async () => {
   clearUndo();
   clearUploads();
   clearUnsent();
-  clearNoBackupHidden();
+  clearHiddenBackupProblems();
   server.resetHandlers();
   document.cookie = "csrftoken=; Max-Age=0; path=/";
 });

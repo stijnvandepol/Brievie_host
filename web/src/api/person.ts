@@ -1,19 +1,20 @@
 import { hashKey, type QueryClient } from "@tanstack/react-query";
 import type { RouterHistory } from "@tanstack/react-router";
-import { clearNoBackupHidden } from "../backup-warning";
+import { clearHiddenBackupProblems } from "../backup-warning";
 import { clearDismissed } from "../duplicate-notice";
 import { clearLetterGone } from "../lost-letter";
 import { resetSearch } from "../search-term";
 import { clearUndo } from "../undo-trash";
 import { clearUnsent, clearUploads } from "../upload-queues";
 import { dropLateAnswers } from "./client";
-import { meQuery, setupStatusQuery } from "./queries";
+import { backupStatusQuery, meQuery, setupStatusQuery } from "./queries";
 import type { components } from "./schema";
 
 type User = components["schemas"]["UserOut"];
 
 const ME = hashKey(meQuery.queryKey);
 const SETUP_STATUS = hashKey(setupStatusQuery.queryKey);
+const BACKUP_STATUS = hashKey(backupStatusQuery.queryKey);
 
 /** Who this tab was last signed in as: only the id, only in memory. It outlives the session,
  * to tell the same person coming back from somebody else. */
@@ -28,7 +29,7 @@ function forgetTheRest(queryClient: QueryClient): void {
   clearUndo();
   clearDismissed();
   clearLetterGone();
-  clearNoBackupHidden();
+  clearHiddenBackupProblems();
 }
 
 /**
@@ -83,7 +84,13 @@ export function checkPerson(queryClient: QueryClient, history: RouterHistory): v
   forgetTheRest(queryClient);
   clearUnsent();
   // A reset, not a removal: a page that is open keeps showing the data of a removed query.
-  void queryClient.resetQueries({ predicate: (query) => query.queryHash !== ME });
+  // The back-up is emptied without asking again: the banner of a server admin is still on the
+  // page, and the next person may be none.
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: backupStatusQuery.queryKey }))
+    query.reset();
+  void queryClient.resetQueries({
+    predicate: (query) => query.queryHash !== ME && query.queryHash !== BACKUP_STATUS,
+  });
   history.replace("/");
 }
 

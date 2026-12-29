@@ -4,6 +4,7 @@ import { createRoute, redirect } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
 import { backupStatusQuery } from "../api/queries";
+import { firstBackupSentence } from "../components/backup-warning";
 import { Icon } from "../components/icons";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { Loading, MessageBar } from "../components/ui";
@@ -25,12 +26,12 @@ function size(bytes: number): string {
   return `${value.toLocaleString(undefined, { maximumFractionDigits: 1 })} ${units[unit]}`;
 }
 
-function NotSetUp({ contradicting }: { contradicting: boolean }) {
+function NotSetUp({ invalid }: { invalid: boolean }) {
   return (
     <section className="panel panel-pad" aria-labelledby="backup-howto">
       <h2 id="backup-howto">{t`Zo stel je een back-up in`}</h2>
-      {contradicting ? (
-        <p>{t`De instellingen voor de back-up spreken elkaar tegen: je kunt een map óf een adres instellen, niet allebei.`}</p>
+      {invalid ? (
+        <p>{t`De instellingen voor de back-up kloppen niet. Kies een map of een adres, niet allebei. Een adres begint met rest: of s3: en er staat geen gebruikersnaam of wachtwoord in.`}</p>
       ) : (
         <p>{t`Er is nog geen back-up ingesteld. Zonder back-up zijn je documenten weg als de schijf van deze server kapotgaat.`}</p>
       )}
@@ -80,13 +81,16 @@ function BackupPage() {
       />
       {status.isPending ? <Loading /> : null}
       <ErrorAlert error={status.error ?? start.error} />
-      {found && !configured ? <NotSetUp contradicting={found.destination === "invalid"} /> : null}
+      {found && !configured ? <NotSetUp invalid={found.destination === "invalid"} /> : null}
       {found && configured ? (
         <>
           <p role="status" aria-live="polite" className="status">
             {found.running ? t`Er loopt een back-up. Dit scherm ververst zichzelf.` : ""}
           </p>
-          {found.late ? (
+          {found.late && found.first_backup_at ? (
+            <MessageBar intent="info">{firstBackupSentence(found.first_backup_at)}</MessageBar>
+          ) : null}
+          {found.late && !found.first_backup_at ? (
             <MessageBar intent="warning" role="alert">
               {found.last_success_at
                 ? t`De laatste gelukte back-up is meer dan anderhalve dag oud. Kijk hieronder wat er misging.`

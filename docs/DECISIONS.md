@@ -7564,14 +7564,21 @@ Supersedes: "the whole log is still theirs" (part A, above) and "the send log is
 
 ## 2026-12-29: A back-up warning on every page but its own
 
-- **For server admins only, from `getBackupStatus` as it is** (audit 28-12, 03 B2). No new field:
-  `web/src/backup-warning.ts` derives the problem. A member's browser never asks. Asked again
-  every 5 minutes, not on every page change; a status that cannot be read shows nothing.
-- **Only "no destination" can be hidden, for the browser session** (`sessionStorage`, a user id only,
-  cleared at sign-out): a home user may choose to have none. Late, failed, a folder
-  that is not ready and contradicting settings are never a choice.
-- **A folder that is not ready goes before late and failed**: it is their cause. "No back-up has
-  succeeded yet" stays away while the first one is running.
+- **For server admins only, from `getBackupStatus`** (audit 28-12, 03 B2); `web/src/backup-warning.ts`
+  derives the problem. A member's browser never asks: `checkPerson` empties the answer without asking
+  again. Asked every 5 minutes, every 30 seconds while a back-up runs, and on a page change only when
+  that pause is over, also after a failed try. The last answer stays when the server cannot be
+  reached; a 403 shows nothing.
+- **Two additive fields.** `first_backup_at`: the first night after the first account was made, while
+  it is still to come. Nothing records since when a destination is set, so an older installation that
+  gets its first one is warned at once until a back-up succeeds. `running_too_long`: the open run is
+  queued or running for more than 6 hours. The server judges it, so no browser clock counts, and the
+  answer itself changes when the time is over.
+- **"No destination" and "the first one is still to come" can be hidden, each on its own, for the
+  browser session** (`sessionStorage`, a user id only, cleared at sign-out): the first can be a choice,
+  the second is no problem yet. The rest never can.
+- **A folder that is not ready goes before late and failed**: it is their cause.
+- **No live role**: every page draws the banner anew, and a screen reader would repeat it.
 - **The recovery sheet has a line to write the folder on.** The container sees that `/backup` is a
   mount, not which folder of the host it is; `BRIEVIE_BACKUP_DIR_HOST` still prints it.
 - **`manage backup --check` is out of SELFHOST.** The one-off queues the run for the keeper, which is

@@ -1,7 +1,12 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import { forgetPerson } from "./api/person";
-import { backupProblem, hideNoBackup, isNoBackupHidden } from "./backup-warning";
+import {
+  backupProblem,
+  hideBackupProblem,
+  isBackupProblemHidden,
+  isHideable,
+} from "./backup-warning";
 
 const good = {
   destination: "folder",
@@ -13,6 +18,14 @@ const good = {
   running: false,
   late: false,
   destination_ready: true,
+  first_backup_at: null,
+  running_too_long: false,
+};
+const fresh = {
+  ...good,
+  late: true,
+  last_success_at: null,
+  first_backup_at: "2026-11-25T01:30:00Z",
 };
 const failed = { last_failure_at: "2026-11-24T02:31:00Z", last_failure_reason: "Schijf vol." };
 
@@ -36,6 +49,14 @@ describe("backupProblem", () => {
       { ...good, late: true, last_success_at: null, running: true },
       null,
     ],
+    ["a new installation before its first night", fresh, "first"],
+    ["a new installation whose first back-up failed", { ...fresh, ...failed }, "failed"],
+    ["a new installation that makes its first back-up", { ...fresh, running: true }, null],
+    [
+      "a first back-up that is queued or running too long",
+      { ...fresh, running: true, running_too_long: true },
+      "never",
+    ],
     ["a late back-up while one is running", { ...good, late: true, running: true }, "late"],
     ["a folder that is not ready", { ...good, destination_ready: false }, "not_ready"],
     [
@@ -48,13 +69,27 @@ describe("backupProblem", () => {
   });
 });
 
-describe("hiding that no back-up is set up", () => {
-  it("holds for that person only, until they are forgotten", () => {
-    expect(isNoBackupHidden("u-1")).toBe(false);
-    hideNoBackup("u-1");
-    expect(isNoBackupHidden("u-1")).toBe(true);
-    expect(isNoBackupHidden("u-2")).toBe(false);
+describe("hiding", () => {
+  it("holds for one problem and one person only, until they are forgotten", () => {
+    hideBackupProblem("none", "u-1");
+    expect(isBackupProblemHidden("none", "u-1")).toBe(true);
+    expect(isBackupProblemHidden("first", "u-1")).toBe(false);
+    expect(isBackupProblemHidden("none", "u-2")).toBe(false);
+    hideBackupProblem("first", "u-1");
     forgetPerson(new QueryClient());
-    expect(isNoBackupHidden("u-1")).toBe(false);
+    expect(isBackupProblemHidden("none", "u-1")).toBe(false);
+    expect(isBackupProblemHidden("first", "u-1")).toBe(false);
+  });
+
+  it.each([
+    ["none", true],
+    ["first", true],
+    ["never", false],
+    ["late", false],
+    ["failed", false],
+    ["not_ready", false],
+    ["invalid", false],
+  ] as const)("%s: %s", (problem, hideable) => {
+    expect(isHideable(problem)).toBe(hideable);
   });
 });

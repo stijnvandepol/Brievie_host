@@ -31,9 +31,11 @@ de AI op pauze.
 ### Toegevoegd
 
 - **Waarschuwing als er geen goede back-up is.** Een serverbeheerder ziet op elke pagina een balk als
-  er geen back-up is ingesteld, als de back-upmap niet klaar is, als de back-up te laat is of als de
-  laatste back-up mislukte. Op de pagina Back-up zelf staat de balk niet, want daar lees je het al. Alleen
-  de balk "geen back-up ingesteld" kun je verbergen, tot je uitlogt of het tabblad sluit.
+  er geen back-up is ingesteld, als de instellingen voor de back-up niet kloppen, als de back-upmap
+  niet klaar is, als de back-up te laat is, als de laatste back-up mislukte of als er nog geen enkele
+  lukte. Bij een nieuwe installatie staat er rustig wanneer de eerste komt. Dat, en dat er geen
+  back-up is ingesteld, kun je verbergen tot je uitlogt of het tabblad sluit. Op de pagina Back-up
+  zelf staat de balk niet, want daar lees je het al.
 - **Kies wat de AI doet.** Een beheerder zet los aan of uit: samenvatting, taken en termijnen,
   betaalgegevens, labels voorstellen en personen herkennen. Dit geldt ook voor AI op je eigen
   netwerk. Alleen met labels of personen uit gaat er ook minder mee. API: `getAiChoices` en

@@ -63,6 +63,8 @@ export const server = setupServer(
       running: false,
       late: false,
       destination_ready: true,
+      first_backup_at: null,
+      running_too_long: false,
     }),
   ),
   http.get("*/api/v1/workspaces/:workspaceId/persons", () => HttpResponse.json([])),
