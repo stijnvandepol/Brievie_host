@@ -9,6 +9,7 @@ from django.core.management.base import CommandError
 
 from apps.common.management.commands import export_openapi
 from apps.common.openapi import normalize_nullable
+from apps.pipeline.schemas import AiAutopilotIn, AiPrivacySampleIn
 from brievie.api import api
 
 ERROR_REF = "#/components/schemas/ErrorOut"
@@ -159,9 +160,13 @@ def test_folder_parent_id_is_nullable_uuid() -> None:
 Contract = dict[str, dict[str, dict[str, object]]]
 
 FIXTURES = Path(__file__).parent / "fixtures"
-# What each released app was built against: an app of 1b and one of 1c must both keep
-# working against this server.
-RELEASED = {"1b": FIXTURES / "openapi_1b.json", "1c": FIXTURES / "openapi_1c.json"}
+# What each released app was built against: an app of 1b, of 1c and of every release since
+# 0.10.2 must keep working against this server. A release adds its own (CONTRIBUTING.md).
+RELEASED = {
+    "1b": FIXTURES / "openapi_1b.json",
+    "1c": FIXTURES / "openapi_1c.json",
+    "0.10.2": FIXTURES / "openapi_0_10_2.json",
+}
 
 
 def read_contract(path: Path) -> Contract:
@@ -330,9 +335,39 @@ def test_released_schemas_lose_no_properties(released_contract: Contract) -> Non
     assert lost == {}, f"released schemas lost properties: {lost}"
 
 
-def test_released_schema_properties_keep_their_definition(released_contract: Contract) -> None:
+BOOLEAN = {"type": "boolean"}
+BOOLEAN_OR_NULL = {"type": ["boolean", "null"]}
+
+# Request fields that changed on purpose (DECISIONS.md, 2026-12-29):
+# (release, schema, property) -> (released shape, current shape, reason). Only exactly this
+# change is accepted; an entry that no longer applies fails the test and must go. Only for
+# operations the release already kept to the web session: no device token reaches them.
+ACCEPTED_CHANGES: dict[tuple[str, str, str], tuple[object, object, str]] = {
+    ("0.10.2", "AiAutopilotIn", "auto_confirm"): (
+        BOOLEAN,
+        BOOLEAN_OR_NULL,
+        "updateAiAutopilot is session-only; a boolean still validates and means the same, "
+        "a switch left out stays as stored (it was required)",
+    ),
+    ("0.10.2", "AiAutopilotIn", "auto_organise"): (
+        BOOLEAN,
+        BOOLEAN_OR_NULL,
+        "updateAiAutopilot is session-only; a boolean still validates and means the same, "
+        "a switch left out stays as stored (it was required)",
+    ),
+    ("0.10.2", "AiPrivacySampleIn", "label_names"): (
+        BOOLEAN,
+        BOOLEAN_OR_NULL,
+        "previewAiPrivacySample is session-only; a boolean still validates, but leaving it "
+        "out used to mean true and now follows the preset (9d969d5f)",
+    ),
+}
+
+
+@pytest.mark.parametrize("version", list(RELEASED))
+def test_released_schema_properties_keep_their_definition(version: str) -> None:
     """Type, format, $ref, items, enum, ...: all but title, description and default."""
-    released = released_contract["components"]["schemas"]
+    released = read_contract(RELEASED[version])["components"]["schemas"]
     current = current_contract()["components"]["schemas"]
     changed: dict[str, tuple[object, object]] = {}
     for name, old in released.items():
@@ -341,7 +376,39 @@ def test_released_schema_properties_keep_their_definition(released_contract: Con
             new_prop = new_properties.get(prop)
             if new_prop is not None and wire_shape(old_prop) != wire_shape(new_prop):
                 changed[f"{name}.{prop}"] = (wire_shape(old_prop), wire_shape(new_prop))
-    assert changed == {}, f"released properties changed their definition (old, new): {changed}"
+    accepted = {
+        f"{name}.{prop}": (old_shape, new_shape)
+        for (release, name, prop), (old_shape, new_shape, _) in ACCEPTED_CHANGES.items()
+        if release == version
+    }
+    assert changed == accepted, (
+        f"released properties changed their definition (old, new): {changed}; "
+        f"accepted, and to be removed when it no longer applies: {accepted}"
+    )
+
+
+def test_accepted_changes_are_out_of_reach_of_a_device_token() -> None:
+    for release, name, _ in ACCEPTED_CHANGES:
+        reference = f'"#/components/schemas/{name}"'
+        for contract in (read_contract(RELEASED[release]), current_contract()):
+            schemas = contract["components"]["schemas"]
+            assert not [n for n, schema in schemas.items() if reference in json.dumps(schema)]
+            using = [
+                operation
+                for operation in contract_operations(contract).values()
+                if reference in json.dumps(operation)
+            ]
+            assert using, name
+            for operation in using:
+                assert operation.get("security") == [{"SessionAuth": []}], operation["operationId"]
+
+
+@pytest.mark.parametrize("value", [True, False])
+def test_a_boolean_of_an_older_client_still_validates(value: bool) -> None:
+    autopilot = AiAutopilotIn.model_validate({"auto_organise": value, "auto_confirm": value})
+    assert (autopilot.auto_organise, autopilot.auto_confirm) == (value, value)
+    sample = AiPrivacySampleIn.model_validate({"preset": "masked", "label_names": value})
+    assert sample.label_names is value
 
 
 def test_released_request_bodies_do_not_become_required(released_contract: Contract) -> None:

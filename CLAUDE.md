@@ -230,8 +230,8 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
 - Text is BSN-masked (`apps.common.privacy.mask_bsns`) before it is stored, logged or sent
   to an AI service. Document files are sealed (`apps.common.crypto`) before they touch disk.
 - A field added to an existing API schema has a default (never newly required; the
-  contract test compares with `backend/tests/fixtures/openapi_1b.json` and
-  `openapi_1c.json`).
+  contract test compares with the snapshots in `RELEASED`: `backend/tests/fixtures/openapi_1b.json`,
+  `openapi_1c.json` and one per release from `openapi_0_10_2.json` on; CONTRIBUTING "After a release").
 - Nullable fields in API schemas are primitives only, and nullable inputs have a default
   (the iOS generator needs both); the contract test forbids `anyOf`.
 - Apps of phase 1d part A: `audit` (the log), `accounts` (sessions, resets, notices, account
