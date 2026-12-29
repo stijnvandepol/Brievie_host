@@ -7550,6 +7550,18 @@ Supersedes: "the whole log is still theirs" (part A, above) and "the send log is
 - A rule "contains X, put on person Me" still lets an administrator read new letters of others that are
   not private. That is what the rule does, not the log.
 
+## 2026-12-29: the API is compared with release 0.10.2 too, with three named exceptions
+
+- `openapi_0_10_2.json` joins the snapshots of the contract test (178 operations; 1b and 1c cover
+  52). Every release adds its own (CONTRIBUTING, "After a release").
+- Three request fields went from boolean to boolean or null since 0.10.2 and are accepted by name in
+  `ACCEPTED_CHANGES` (`test_openapi_contract.py`): `AiAutopilotIn.auto_confirm` and `auto_organise`,
+  and `AiPrivacySampleIn.label_names`. Their operations were session-only in 0.10.2 already, so no
+  device token reaches them, and a boolean still validates. Leaving `label_names` out did change: it
+  used to mean true and now follows the preset (9d969d5f).
+- The rule itself is not looser: an exception holds for one release, one field and one exact change,
+  and the test fails when it no longer applies.
+
 ## 2026-12-29: A back-up warning on every page but its own
 
 - **For server admins only, from `getBackupStatus` as it is** (audit 28-12, 03 B2). No new field:
