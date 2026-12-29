@@ -7550,6 +7550,40 @@ Supersedes: "the whole log is still theirs" (part A, above) and "the send log is
 - A rule "contains X, put on person Me" still lets an administrator read new letters of others that are
   not private. That is what the rule does, not the log.
 
+## 2026-12-29: the API is compared with release 0.10.2 too, with three named exceptions
+
+- `openapi_0_10_2.json` joins the snapshots of the contract test (178 operations; 1b and 1c cover
+  52). Every release adds its own (CONTRIBUTING, "After a release").
+- Three request fields went from boolean to boolean or null since 0.10.2 and are accepted by name in
+  `ACCEPTED_CHANGES` (`test_openapi_contract.py`): `AiAutopilotIn.auto_confirm` and `auto_organise`,
+  and `AiPrivacySampleIn.label_names`. Their operations were session-only in 0.10.2 already, so no
+  device token reaches them, and a boolean still validates. Leaving `label_names` out did change: it
+  used to mean true and now follows the preset (9d969d5f).
+- The rule itself is not looser: an exception holds for one release, one field and one exact change,
+  and the test fails when it no longer applies.
+
+## 2026-12-29: A back-up warning on every page but its own
+
+- **For server admins only, from `getBackupStatus`** (audit 28-12, 03 B2); `web/src/backup-warning.ts`
+  derives the problem. A member's browser never asks: `checkPerson` empties the answer without asking
+  again. Asked every 5 minutes, every 30 seconds while a back-up runs, and on a page change only when
+  that pause is over, also after a failed try. The last answer stays when the server cannot be
+  reached; a 403 shows nothing.
+- **Two additive fields.** `first_backup_at`: the first night after the first account was made, while
+  it is still to come. Nothing records since when a destination is set, so an older installation that
+  gets its first one is warned at once until a back-up succeeds. `running_too_long`: the open run is
+  queued or running for more than 6 hours. The server judges it, so no browser clock counts, and the
+  answer itself changes when the time is over.
+- **"No destination" and "the first one is still to come" can be hidden, each on its own, for the
+  browser session** (`sessionStorage`, a user id only, cleared at sign-out): the first can be a choice,
+  the second is no problem yet. The rest never can.
+- **A folder that is not ready goes before late and failed**: it is their cause.
+- **No live role**: every page draws the banner anew, and a screen reader would repeat it.
+- **The recovery sheet has a line to write the folder on.** The container sees that `/backup` is a
+  mount, not which folder of the host it is; `BRIEVIE_BACKUP_DIR_HOST` still prints it.
+- **`manage backup --check` is out of SELFHOST.** The one-off queues the run for the keeper, which is
+  stopped then, and gives up after 120 seconds. A weekly check by the keeper is still open.
+
 ## 2026-12-29: restic 0.20.0 and pypdfium2 5.16.1, 25 Trivy exceptions gone
 
 - **restic 0.20.0** (2026-11-19, the newest release) replaces 0.19.1, again from the official image

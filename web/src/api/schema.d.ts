@@ -3914,6 +3914,11 @@ export interface components {
              */
             destination_ready: boolean;
             /**
+             * First Backup At
+             * Format: date-time
+             */
+            first_backup_at?: string | null;
+            /**
              * Last Check At
              * Format: date-time
              */
@@ -3936,6 +3941,11 @@ export interface components {
             late: boolean;
             /** Running */
             running: boolean;
+            /**
+             * Running Too Long
+             * @default false
+             */
+            running_too_long: boolean;
         };
         /** CaCertificateOut */
         CaCertificateOut: {
