@@ -43,6 +43,15 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   it rolls back its own writes. An error response (`ApiError`, Ninja `HttpError`,
   `Http404`) does not roll back the request transaction; only a 500 does.
 - No document content, tokens, passwords or BSNs in logs.
+- The AI of mode `local` connects only through `apps.pipeline.own_network` (the pinned client of
+  `apps.common.outbound`): the name is looked up once per request and only an address on the own
+  network is dialled. An address is judged by one rule when saved and when dialled
+  (`outbound.may_be_on_own_network`, `judge_own_network`); a name is judged only when dialled.
+- In the Caddyfile a general body is at most 64 KiB and complete before the api hears of it. An
+  operation that needs more gets its own handle, only when its auth runs before the body is read:
+  the uploads and `confirmDocument` (`tests/test_common_unread_body.py`).
+  Caddy serves `/assets/*` itself, only on the routes of `BRIEVIE_WEB_ROUTES` (`entry.web_routes`):
+  `PublicRouteGate` does not see those requests.
 - Text goes to an external AI service only with a recorded consent for that address
   (`AISettings.consented_base_url`, written only by `apps.pipeline.settings_service.configure`;
   the history `AIConsentEvent`, written only by `configure` and by `_agree`, for
@@ -221,8 +230,8 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
 - Text is BSN-masked (`apps.common.privacy.mask_bsns`) before it is stored, logged or sent
   to an AI service. Document files are sealed (`apps.common.crypto`) before they touch disk.
 - A field added to an existing API schema has a default (never newly required; the
-  contract test compares with `backend/tests/fixtures/openapi_1b.json` and
-  `openapi_1c.json`).
+  contract test compares with the snapshots in `RELEASED`: `backend/tests/fixtures/openapi_1b.json`,
+  `openapi_1c.json` and one per release from `openapi_0_10_2.json` on; CONTRIBUTING "After a release").
 - Nullable fields in API schemas are primitives only, and nullable inputs have a default
   (the iOS generator needs both); the contract test forbids `anyOf`.
 - Apps of phase 1d part A: `audit` (the log), `accounts` (sessions, resets, notices, account

@@ -88,6 +88,18 @@ After an API change also run `make openapi` and `make web-api` and commit both f
 after changing visible text run `make web-i18n` and `make messages` and add the English. CI
 fails when one is out of date.
 
+## After a release
+
+Every release adds a snapshot of its API, so a later change cannot break an app that was built
+against it. Right after the tag, on `main`:
+
+```sh
+git show vX.Y.Z:docs/api/openapi.json > backend/tests/fixtures/openapi_X_Y_Z.json
+```
+
+Add the file to `RELEASED` in `backend/tests/test_openapi_contract.py`. A snapshot is never
+edited afterwards.
+
 ## How a change is reviewed
 
 1. Open a pull request against `main` and fill in the template: what changed, how you

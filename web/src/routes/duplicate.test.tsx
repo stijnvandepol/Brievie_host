@@ -139,7 +139,8 @@ describe("mogelijk dubbel", () => {
     await userEvent.click(within(dialog).getByRole("button", { name: "Samenvoegen" }));
     expect(await screen.findByText("De brief staat in de prullenbak.")).toBeInTheDocument();
     expect(bodies).toEqual([{ keep_document_id: first.id, complete_twin_tasks: true }]);
-    await waitFor(() => expect(document.title).toBe("Waterschap - Brievie"));
+    await waitFor(() => expect(document.title).toBe("Brief - Brievie"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Waterschap" })).toBeVisible();
   });
 
   it("keeps the letter the person chose", async () => {

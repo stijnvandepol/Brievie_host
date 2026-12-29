@@ -182,6 +182,10 @@ msgstr "{count, plural, one {Dit verandert voor # persoon wat die ziet.} other {
 msgid "{count, plural, one {Er wacht nog # brief op nakijken. Daar kunnen nieuwe taken uit komen.} other {Er wachten nog # brieven op nakijken. Daar kunnen nieuwe taken uit komen.}}"
 msgstr "{count, plural, one {Er wacht nog # brief op nakijken. Daar kunnen nieuwe taken uit komen.} other {Er wachten nog # brieven op nakijken. Daar kunnen nieuwe taken uit komen.}}"
 
+#: src/components/unsent-uploads.tsx
+msgid "{count, plural, one {Het uploaden stopte omdat je niet meer was ingelogd. # bestand is niet geüpload. Kies het opnieuw.} other {Het uploaden stopte omdat je niet meer was ingelogd. # bestanden zijn niet geüpload. Kies ze opnieuw.}}"
+msgstr "{count, plural, one {Het uploaden stopte omdat je niet meer was ingelogd. # bestand is niet geüpload. Kies het opnieuw.} other {Het uploaden stopte omdat je niet meer was ingelogd. # bestanden zijn niet geüpload. Kies ze opnieuw.}}"
+
 #: src/routes/inbox.tsx
 msgid "{days, plural, one {# dag niet geopend} other {# dagen niet geopend}}"
 msgstr "{days, plural, one {# dag niet geopend} other {# dagen niet geopend}}"
@@ -434,6 +438,10 @@ msgstr "{total, plural, one {# gegeven was een code.} other {# gegevens waren ee
 #: src/components/page.tsx
 msgid "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
 msgstr "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
+
+#: src/components/upload-documents.tsx
+msgid "{unsent, plural, one {Je bent niet meer ingelogd. # bestand is niet geüpload. Log opnieuw in en kies het opnieuw.} other {Je bent niet meer ingelogd. # bestanden zijn niet geüpload. Log opnieuw in en kies ze opnieuw.}}"
+msgstr "{unsent, plural, one {Je bent niet meer ingelogd. # bestand is niet geüpload. Log opnieuw in en kies het opnieuw.} other {Je bent niet meer ingelogd. # bestanden zijn niet geüpload. Log opnieuw in en kies ze opnieuw.}}"
 
 #: src/routes/integrations.tsx
 msgid "{waiting, plural, one {# brief wacht} other {# brieven wachten}}"
@@ -1522,6 +1530,10 @@ msgstr "bekende afzenders"
 msgid "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 msgstr "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 
+#: src/components/backup-warning.tsx
+msgid "Bekijk de back-up"
+msgstr "Bekijk de back-up"
+
 #: src/components/ai-exceptions.tsx
 msgid "Bekijk de woorden over {name}"
 msgstr "Bekijk de woorden over {name}"
@@ -2041,6 +2053,14 @@ msgstr "Brievie leest deze brief nog. Je hoeft niets te doen."
 msgid "Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels."
 msgstr "Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels."
 
+#: src/components/backup-warning.tsx
+msgid "Brievie maakt geen back-ups, omdat er nog geen plek voor is gekozen."
+msgstr "Brievie maakt geen back-ups, omdat er nog geen plek voor is gekozen."
+
+#: src/components/backup-warning.tsx
+msgid "Brievie maakt geen back-ups, want de instellingen voor de back-up kloppen niet."
+msgstr "Brievie maakt geen back-ups, want de instellingen voor de back-up kloppen niet."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
 msgstr "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
@@ -2233,6 +2253,10 @@ msgstr "Controleer deze brief in de app."
 msgid "Controleer of het klopt."
 msgstr "Controleer of het klopt."
 
+#: src/components/unsent-uploads.tsx
+msgid "Controleer ook of je andere bestanden zijn aangekomen."
+msgstr "Controleer ook of je andere bestanden zijn aangekomen."
+
 #: src/components/document-table.tsx
 #: src/routes/inbox.tsx
 #: src/routes/search.tsx
@@ -2328,6 +2352,10 @@ msgstr "De afzender"
 msgid "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent."
 msgstr "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent."
 
+#: src/routes/document.tsx
+msgid "De AI heeft deze brief niet gelezen: het adres van de AI ligt niet op je eigen netwerk. Er is niets verstuurd. Een beheerder kan bij AI en privacy het IP-adres van de AI invullen, zoals 192.168.1.20."
+msgstr "De AI heeft deze brief niet gelezen: het adres van de AI ligt niet op je eigen netwerk. Er is niets verstuurd. Een beheerder kan bij AI en privacy het IP-adres van de AI invullen, zoals 192.168.1.20."
+
 #: src/components/ai-exceptions.tsx
 msgid "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je doorgaat."
 msgstr "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je doorgaat."
@@ -2387,6 +2415,14 @@ msgstr "De AI staat op pauze. Zolang dat zo is, blijft een voorstel van een rege
 #: src/components/autopilot-panel.tsx
 msgid "De AI staat op pauze. Zolang dat zo is, doen deze schakelaars niets."
 msgstr "De AI staat op pauze. Zolang dat zo is, doen deze schakelaars niets."
+
+#: src/components/backup-warning.tsx
+msgid "De back-up is te laat: de laatste gelukte is van {date}."
+msgstr "De back-up is te laat: de laatste gelukte is van {date}."
+
+#: src/components/backup-warning.tsx
+msgid "De back-upmap is niet klaar: misschien is de schijf niet aangesloten."
+msgstr "De back-upmap is niet klaar: misschien is de schijf niet aangesloten."
 
 #: src/routes/backup.tsx
 msgid "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
@@ -2481,8 +2517,8 @@ msgid "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones geko
 msgstr "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug."
 
 #: src/routes/backup.tsx
-msgid "De instellingen voor de back-up spreken elkaar tegen: je kunt een map óf een adres instellen, niet allebei."
-msgstr "De instellingen voor de back-up spreken elkaar tegen: je kunt een map óf een adres instellen, niet allebei."
+msgid "De instellingen voor de back-up kloppen niet. Kies een map of een adres, niet allebei. Een adres begint met rest: of s3: en er staat geen gebruikersnaam of wachtwoord in."
+msgstr "De instellingen voor de back-up kloppen niet. Kies een map of een adres, niet allebei. Een adres begint met rest: of s3: en er staat geen gebruikersnaam of wachtwoord in."
 
 #: src/components/page.tsx
 msgid "De klok van de server loopt niet gelijk. Inloggen met een code kan dan mislukken."
@@ -2491,6 +2527,10 @@ msgstr "De klok van de server loopt niet gelijk. Inloggen met een code kan dan m
 #: src/components/delivery-failure.ts
 msgid "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
 msgstr "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
+
+#: src/components/backup-warning.tsx
+msgid "De laatste back-up is mislukt."
+msgstr "De laatste back-up is mislukt."
 
 #: src/components/ai-outgoing.tsx
 msgid "De laatste controle vond niets meer dat Brievie herkent en een code moest worden. Een naam die Brievie niet kent, kan blijven staan. Zo zou de brief naar de AI-dienst gaan."
@@ -2924,6 +2964,7 @@ msgid "Dit wachtwoord is te kort. Gebruik minstens {PASSWORD_MIN} tekens."
 msgstr "Dit wachtwoord is te kort. Gebruik minstens {PASSWORD_MIN} tekens."
 
 #: src/components/audit-codes.ts
+#: src/routes/document.tsx
 msgid "Document"
 msgstr "Document"
 
@@ -3334,6 +3375,14 @@ msgstr "Er is nog geen akkoord voor de AI-dienst. Wat hier staat, geldt pas na a
 #: src/components/ai-outgoing.tsx
 msgid "Er is nog geen akkoord voor deze AI-dienst. Er gaat niets weg tot een beheerder akkoord geeft."
 msgstr "Er is nog geen akkoord voor deze AI-dienst. Er gaat niets weg tot een beheerder akkoord geeft."
+
+#: src/components/backup-warning.tsx
+msgid "Er is nog geen back-up gelukt."
+msgstr "Er is nog geen back-up gelukt."
+
+#: src/components/backup-warning.tsx
+msgid "Er is nog geen back-up gemaakt: de eerste komt op {when}."
+msgstr "Er is nog geen back-up gemaakt: de eerste komt op {when}."
 
 #: src/routes/backup.tsx
 msgid "Er is nog geen back-up ingesteld. Zonder back-up zijn je documenten weg als de schijf van deze server kapotgaat."
@@ -5160,8 +5209,8 @@ msgid "Maak eerst een label."
 msgstr "Maak eerst een label."
 
 #: src/components/ai-send-log.tsx
-msgid "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."
-msgstr "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."
+msgid "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef."
+msgstr "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef."
 
 #: src/components/ai-kept-panel.tsx
 msgid "Mag je een brief wijzigen? Dan zet je dit aan op de pagina van die brief. Wat al verstuurd is, haal je niet terug."
@@ -5559,6 +5608,10 @@ msgstr "Niet actief"
 msgid "Niet elke serverbeheerder heeft tweestapsverificatie aan. Wie het niet aan heeft, kan van buiten niet inloggen op de webinterface. Zet het thuis aan onder Account, Beveiliging."
 msgstr "Niet elke serverbeheerder heeft tweestapsverificatie aan. Wie het niet aan heeft, kan van buiten niet inloggen op de webinterface. Zet het thuis aan onder Account, Beveiliging."
 
+#: src/components/upload-documents.tsx
+msgid "Niet geüpload."
+msgstr "Niet geüpload."
+
 #: src/routes/server-external-access.tsx
 msgid "niet ingesteld"
 msgstr "niet ingesteld"
@@ -5632,6 +5685,10 @@ msgstr "Niet verstuurd: de laatste controle vond persoonsgegevens"
 #: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: deze brief mag niet naar de AI"
 msgstr "Niet verstuurd: deze brief mag niet naar de AI"
+
+#: src/components/ai-send-log.tsx
+msgid "Niet verstuurd: het adres van de AI ligt niet op je eigen netwerk. Vul bij Waar het IP-adres van je AI in, zoals 192.168.1.20."
+msgstr "Niet verstuurd: het adres van de AI ligt niet op je eigen netwerk. Vul bij Waar het IP-adres van je AI in, zoals 192.168.1.20."
 
 #: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: keuze van de werkruimte"
@@ -6368,6 +6425,7 @@ msgstr "Personen op Nooit naar AI"
 
 #: src/components/audit-codes.ts
 #: src/components/audit-table.tsx
+#: src/routes/people-detail.tsx
 #: src/routes/rule-editor.tsx
 #: src/routes/search.tsx
 msgid "Persoon"
@@ -6809,6 +6867,10 @@ msgstr "Staat in de naam van een label iets dat een code moet worden, of een geg
 #: src/routes/scan-folder.tsx
 msgid "Stand"
 msgstr "Stand"
+
+#: src/components/backup-warning.tsx
+msgid "Stand van de back-up"
+msgstr "Stand van de back-up"
 
 #: src/components/audit-codes.ts
 msgid "Standaard bewaartermijn gewijzigd"
@@ -7523,6 +7585,10 @@ msgstr "Vandaag"
 #: src/routes/rule-editor.tsx
 msgid "Veld"
 msgstr "Veld"
+
+#: src/components/backup-warning.tsx
+msgid "Verberg voor nu"
+msgstr "Verberg voor nu"
 
 #: src/components/ai-label-suggestion.tsx
 msgid "Verbergen"

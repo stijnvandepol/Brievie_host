@@ -9,10 +9,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+from django.conf import settings
+from django.contrib.auth import get_user_model
 from django.db.models import QuerySet
 from django.utils import timezone
 
-from apps.backup import services
+from apps.backup import jobs, services
 from apps.backup.destination import UPDATE_FALLBACK_KIND, destination_kind
 from apps.backup.errors import BackupError
 from apps.backup.models import OPEN_STATUSES, BackupRun
@@ -25,6 +27,9 @@ FLAGS_DIR = legacy_keys.FLAGS
 NIGHTLY_MIN_AGE = timedelta(hours=20)
 # Past this a back-up is late: the panel says so (a night missed is not yet late).
 LATE_AFTER = timedelta(hours=36)
+# An open run says "it is being made" this long (a first back-up of a large archive takes
+# hours); past it, or queued that long because no keeper runs, nobody should wait for it.
+OPEN_TOO_LONG = timedelta(hours=6)
 SCHEDULE = "schedule"
 WEB = "web"
 
@@ -84,6 +89,11 @@ class WebStatus:
     # 0.9.9: False while the start saw `/backup` without its marker and no back-up
     # succeeded since (an unplugged disk): the status says so before the night.
     destination_ready: bool = True
+    # When a new installation's first back-up comes; None once one succeeded, without a
+    # destination, and when that moment has passed.
+    first_backup_at: datetime | None = None
+    # The open run was queued or started more than OPEN_TOO_LONG ago.
+    running_too_long: bool = False
 
 
 def destination_ready(word: str) -> bool:
@@ -108,6 +118,17 @@ def _destination_word() -> str:
     return {"": "none", "folder": "folder"}.get(kind, "remote")
 
 
+def _first_backup_at(now: datetime) -> datetime | None:
+    """The first night after the first account was made, while it is still to come. Nothing
+    records since when a destination is set: on an older installation that gets its first one
+    the first night is long past, so it is never called calm there."""
+    first = get_user_model().objects.order_by("created_at").first()
+    if first is None:
+        return None
+    moment = jobs.next_backup_tick(first.created_at, hour=settings.BRIEVIE_BACKUP_HOUR)
+    return moment if now < moment else None
+
+
 def status(*, now: datetime | None = None) -> WebStatus:
     now = now or timezone.now()
     word = _destination_word()
@@ -124,6 +145,8 @@ def status(*, now: datetime | None = None) -> WebStatus:
     )
     last_at = success.finished_at if success else None
     late = word in ("folder", "remote") and (last_at is None or now - last_at > LATE_AFTER)
+    # The oldest open run (newest first is the order of the model).
+    open_run = backups.filter(status__in=OPEN_STATUSES).last()
     return WebStatus(
         destination=word,
         last_success_at=last_at,
@@ -131,7 +154,10 @@ def status(*, now: datetime | None = None) -> WebStatus:
         last_failure_at=failure.finished_at if failure else None,
         last_failure_reason=failure.reason if failure else "",
         last_check_at=check.finished_at if check else None,
-        running=backups.filter(status__in=OPEN_STATUSES).exists(),
+        running=open_run is not None,
         late=late,
         destination_ready=destination_ready(word),
+        first_backup_at=_first_backup_at(now) if late and last_at is None else None,
+        running_too_long=open_run is not None
+        and now - (open_run.started_at or open_run.created_at) > OPEN_TOO_LONG,
     )

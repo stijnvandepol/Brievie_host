@@ -32,7 +32,8 @@ the version in the `image:` line of your compose file
 `min_upgrade_from` (`deploy/release.json`) first updates to that version.
 
 Releases are git tags `vX.Y.Z`, listed in `CHANGELOG.md`; a release that fixes a
-vulnerability says so under **Beveiliging**.
+vulnerability says so under **Beveiliging**. Brievie does not look for new versions itself: watch
+the repository's releases on GitHub (**Watch > Custom > Releases**).
 
 ## How you hear of a fix
 

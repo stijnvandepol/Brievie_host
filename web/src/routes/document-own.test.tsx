@@ -51,6 +51,8 @@ describe("the page of an own document", () => {
     server.use(...loggedInHandlers(), ...documentHandlers(passport));
     renderApp(path);
     expect(await screen.findByRole("heading", { level: 1, name: "Paspoort" })).toBeVisible();
+    // The browser keeps the title in its history: never the document's own.
+    await waitFor(() => expect(document.title).toBe("Document - Brievie"));
     const details = screen.getByRole("region", { name: "Gegevens" });
     expect(within(details).getByText("Identiteitsbewijs")).toBeVisible();
     expect(within(details).getByText("12 mrt 2031, herinnering 30 dagen vooraf")).toBeVisible();

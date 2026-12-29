@@ -87,7 +87,7 @@ function PersonDetailPage() {
     workspace.id,
     isAdmin && person !== undefined && person.state !== "active",
   );
-  usePageTitle(person ? name : t`Mensen`);
+  usePageTitle(t`Persoon`);
 
   const archive = useMutation({
     mutationFn: async (archived: boolean) => {

@@ -61,7 +61,9 @@ a REST server or S3 storage as the destination, also keep its user name and pass
 The sheet is one page. It shows the server's name, the date, the master key in groups
 of four characters, the fingerprint of the server's certificate authority, where the
 back-ups go, and the steps of a restore. With a separate back-up password (section 5)
-it also shows that second secret.
+it also shows that second secret. Brievie does not know which folder of the machine you mounted at
+`/backup`, so the sheet has a line to write it on; `BRIEVIE_BACKUP_DIR_HOST: "<the folder>"` under
+`environment:` prints it there instead.
 
 A server admin makes it in the web interface: **Account, Herstelblad**. It needs two-step
 verification on the admin's own account, set up at least a day ago, and a sign-in with the
@@ -172,6 +174,12 @@ folder on the system disk, and the "back-up" would sit next to the data it shoul
 
 - A server admin makes a back-up at once with "Nu back-uppen" under **Account, Back-up**, and
   sees the last back-up, its size, the last error and the destination (no credentials).
+- Every other page of the web interface warns a server admin when no back-up destination is set,
+  when the settings contradict each other or hold an address Brievie cannot use, when the folder is
+  not ready (a disk that was not connected at the start), when the last good back-up is more than 36
+  hours old, when the last attempt failed, or when none has succeeded yet. On a new installation
+  it says, without alarm, when the first back-up comes. That and "no destination" can be hidden,
+  until you sign out or close the tab. Somebody who never signs in sees no warning.
 - `docker compose exec brievie brievie-manage backup_status` shows the same in a terminal, and
   `brievie-manage backup_status --list` lists the back-ups on the destination with their
   number, date and whether each is complete, and the label of a safety back-up made by an
@@ -307,8 +315,8 @@ when a path has a form it does not know. It never follows a link. An error then 
 - **The master key with two people.** Keep it in the company's secret store, known to
   two people. A sheet in one drawer is a single point of failure.
 
-Planned for a later version: retention as a setting, a scheduled restore test, and a
-warning in the web interface.
+Planned for a later version: retention as a setting, a scheduled check and restore test, and a
+warning outside the web interface.
 
 ## 11. Where the document files live
 
@@ -835,7 +843,10 @@ changed is in `CHANGELOG.md`, in Dutch. Read it before you update, and the part 
 bijwerkt** first when a version has one: that is where a release asks something of you.
 `/api/v1/health` shows the version that runs (`server_version`). Nothing updates by itself: an
 update only happens when you type it (or when your Docker tool is told to update the stack).
-The server admin's status page names a newer release when there is one. A new PostgreSQL 18
+Brievie never contacts anyone to look for a new version, so it does not tell you either. To hear
+of one, watch the repository on GitHub (**Watch > Custom > Releases**) or follow the feed
+`https://github.com/stijnvandepol/Brievie_host/releases.atom`. Security fixes are under
+**Beveiliging** in the release notes. A new PostgreSQL 18
 minor (a security or bug fix) reaches you only as a new Brievie version, because PostgreSQL is
 in the image; the release notes say "PostgreSQL 18.N: security and bug fixes".
 
@@ -969,6 +980,23 @@ real hardware, an update with a remote destination, and two releases in a row ov
   what it already uploaded). The file says `stop_grace_period: 100s`; keep that line. A stop
   that Docker cuts short is a crash for PostgreSQL: the next start recovers, and no committed
   letter is lost.
+- **Letters fail with `ai_address_refused` in the log.** You use an AI on your own network, and
+  its address leads to the internet (or to nothing at home that Brievie may use). Nothing was
+  sent. The letter and the send log on the page **AI en privacy** say so too. Give the AI service a
+  private address in your DNS, or type its IP address (`http://192.168.1.20:11434/v1`) on that page.
+  A Tailscale address (`100.64.0.0/10`) and a name with only a public IPv6 address are refused too,
+  also when the device stands in your home. Then press **Opnieuw proberen** on each letter.
+- **An upload stops halfway on a very slow connection.** Two limits. Caddy ends an upload that,
+  after its first minute, brings in less than 8 KiB a second on average (64 kbit/s), and any other
+  request body after 30 seconds under the same rate; a header must arrive within 15 seconds. And an
+  upload that takes longer than 15 minutes fails in the database: the largest one (32 MiB) needs about
+  36 KB a second, a smaller one less. Send fewer pages at a time, or use a faster connection.
+- **A limit on the container's memory (advice).** The compose file sets none, so when Brievie uses
+  all memory, the whole machine suffers. On a machine that does more than Brievie, add
+  `mem_limit: 2g` under the service `brievie`. Not less: reading one PDF may take up to 1.5 GB, and
+  the files in `/run` and `/tmp` count too. Above the limit Docker stops a process or the container,
+  and it starts again. **Niet getest** on a NAS. Some Synology kernels do not support the limit;
+  Docker then says so when it starts.
 - **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
   shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 
@@ -1043,7 +1071,7 @@ x-hardening: &hardening
 
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.10.2
+    image: ghcr.io/stijnvandepol/brievie:0.10.3
     ports:
       - "${BRIEVIE_PORT:-8443}:8443"
     environment:
@@ -1473,7 +1501,7 @@ reading it.
 | What | Why | How |
 | --- | --- | --- |
 | Restoring (`restore_install`) | stops nothing itself, replaces data | `docker compose run --rm brievie restore_install ...` |
-| A repository check with a sample read-back | not on the list of `brievie-manage` | `docker compose run --rm brievie manage backup --check` with Brievie stopped |
+| A repository check with a sample read-back | no command for it in this form: `manage backup --check` waits for the back-up service, which does not run while Brievie is stopped | Brievie does it itself after the back-up before an update; to be sure of a back-up, restore it on a spare machine (section 7) |
 | A new workspace, a cleared second step | not on the list of `brievie-manage` | `docker compose run --rm brievie manage create_workspace ...` with Brievie stopped (sections 17 and 18) |
 | Installing Docker, the first `up`, a fixed IP or `.local` name | outside Brievie | your Docker tool and router |
 
@@ -1825,7 +1853,7 @@ x-hardening: &hardening
 services:
   brievie:
     <<: *hardening
-    image: &image ghcr.io/stijnvandepol/brievie:0.10.2
+    image: &image ghcr.io/stijnvandepol/brievie:0.10.3
     ports: ["8443:8443"]
     environment:
       BRIEVIE_HOSTNAME: "192.168.1.2"
@@ -2183,7 +2211,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_PUBLIC_WEB` | web interface and web sign-in on the public address (sign-in there needs two-step verification) | `false` | | | `false` | `false` |
 | `BRIEVIE_TRUST_DOCKER_GATEWAY` | count Docker's own gateway address as home (Docker Desktop, rootless Docker); only when no port is forwarded from the internet | `false` | `true` | | | |
 | `BRIEVIE_HSTS_SECONDS` | HSTS for the home and VPN names; keep 0 with the private CA | `0` | | | | |
-| `BRIEVIE_MAX_BODY_BYTES` | largest request body | `2621440` | | | | |
+| `BRIEVIE_MAX_BODY_BYTES` | largest request body when a letter is checked (`confirmDocument`); every other request that is no upload is at most 64 KiB | `2621440` | | | | |
 | `BRIEVIE_MAX_UPLOAD_BYTES` | largest scan upload; at most 100 MB behind Cloudflare | `33554432` | | | | |
 | `BRIEVIE_MASTER_KEY` | encrypts documents; keep a copy | made | | | | |
 | `BRIEVIE_BACKUP_DB_PASSWORD`, `DATABASE_BACKUP_URL` | development only: read-only back-up role of the `make dev` database | made | | | | |
@@ -2246,12 +2274,17 @@ and says so). `postgres-patch.yml` has the `guard` job on the pull request (no t
 secret) and, on every push to `main`, a `detect` job that recognises the squash of the App's
 merged pull request; only then the `tag` job runs in the environment `patch-bot`, checks the
 commit again (guard with the parent's code, `main` was the last release, one version
-everywhere, PGDG's newest pin) and the App creates the tag `vX.Y.(Z+1)`. `release.yml` builds,
-scans, pushes and attests as for every release. You get GitHub's release notification.
+everywhere, PGDG's newest pin) and the App creates the tag `vX.Y.(Z+1)`. `release.yml` waits until
+CI passed on that commit, then builds, scans, pushes and attests as for every release. You get GitHub's release notification.
 A hotfix of your own waits for the bot's pull request (or a pin moved by hand) when PGDG
 published a newer minor; "Re-run all jobs" of a half-failed release after PGDG published fails
 at `check` (re-run the failed jobs only); the run by hand of `release.yml` needs PGDG to be
 reachable.
+
+A release, yours or the bot's, comes only from a tested commit: it is on `main` or a `release/...`
+branch, and `ci.yml` passed on a push of exactly that commit. A scheduled run, a run by hand and a
+pull request's run do not count. `release.yml` waits at most 45 minutes for a CI run that still
+goes; after a failed one, re-run CI and then the failed jobs of the release.
 
 This is NOT set up by the repository. Do it once, in this order; until then a newer minor makes
 the scheduled run fail and open an issue (`audit-failed`), which is the reminder.

@@ -17,8 +17,7 @@ export const SEND_LOG_PAGE = 50;
 const dateTime = dateFormat({ dateStyle: "medium", timeStyle: "short" });
 
 /** What happened to the letter, in plain words; a later code shows as it comes. The own network
- * (`host` "local") may read a private letter, so "privébrief" is not the reason there. Never say
- * what is: an admin who may not open the letter reads this log too (PRIVACY). */
+ * (`host` "local") may read a private letter, so "privébrief" is not the reason there. */
 export function outcomeLabel(outcome: string, host = ""): string {
   switch (outcome) {
     case "sent":
@@ -37,6 +36,8 @@ export function outcomeLabel(outcome: string, host = ""): string {
       return t`Niet verstuurd: keuze van de werkruimte`;
     case "blocked_by_guard":
       return t`Niet verstuurd: de laatste controle vond persoonsgegevens`;
+    case "address_refused":
+      return t`Niet verstuurd: het adres van de AI ligt niet op je eigen netwerk. Vul bij Waar het IP-adres van je AI in, zoals 192.168.1.20.`;
     default:
       return outcome;
   }
@@ -169,7 +170,9 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
  * The log for administrators: per request to the AI, or letter kept from it, when, which service
  * and model, what was sent or why not, how many values were masked and which kinds could go
  * along readable. Never text, names or a key: the server keeps none of that. Newest first,
- * "Meer laden" for the next page (keyset: the last row's time and id).
+ * "Meer laden" for the next page (keyset: the last row's time and id). The server leaves
+ * out that a letter was kept home when the administrator may not see it or it is in the trash;
+ * the last line says so.
  */
 function SendLog({ workspaceId }: { workspaceId: string }) {
   const log = useInfiniteQuery({
@@ -244,7 +247,7 @@ function SendLog({ workspaceId }: { workspaceId: string }) {
       ) : null}
       {log.data ? (
         <p className="muted">
-          {t`Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef.`}
+          {t`Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef.`}
         </p>
       ) : null}
     </AiSection>

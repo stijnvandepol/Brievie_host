@@ -96,6 +96,11 @@ export function isNotFound(error: unknown): boolean {
   return error instanceof ApiFailure && error.code?.endsWith("_not_found") === true;
 }
 
+/** The server says this person may not ask it. */
+export function isForbidden(error: unknown): boolean {
+  return error instanceof ApiFailure && error.code === "forbidden";
+}
+
 /** The server's own sentence when there is one, otherwise a calm fallback. */
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiFailure || isErrorBody(error)) return error.message;

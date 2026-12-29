@@ -274,6 +274,40 @@ describe("document", () => {
     expect(screen.getByText("Belastingdienst Utrecht")).toBeInTheDocument();
   });
 
+  it("says why the AI's address was refused and reads the letter again", async () => {
+    const retried: string[] = [];
+    const failed = { ...documentDetail, status: "failed", failure_code: "ai_address_refused" };
+    server.use(
+      http.post(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}/retry`, () => {
+        retried.push(documentSummary.id);
+        return HttpResponse.json({ ...failed, status: "processing", failure_code: "" });
+      }),
+      ...loggedInHandlers(),
+      ...documentHandlers(failed),
+    );
+    const person = userEvent.setup();
+    renderApp(path);
+    expect(
+      await screen.findByText(/het IP-adres van de AI invullen, zoals 192\.168\.1\.20\./),
+    ).toBeVisible();
+    expect(screen.getByText(/Controleer deze brief in de app\./)).toBeVisible();
+    await person.click(screen.getByRole("button", { name: "Opnieuw proberen" }));
+    await waitFor(() => expect(retried).toHaveLength(1));
+    expect(await screen.findByText("Deze brief wordt nog gelezen.")).toBeVisible();
+  });
+
+  it("gives a viewer no button on a letter that failed, and no reason it does not know", async () => {
+    server.use(
+      asRole("viewer"),
+      ...loggedInHandlers(),
+      ...documentHandlers({ ...documentDetail, status: "failed", failure_code: "later_code" }),
+    );
+    renderApp(path);
+    expect(await screen.findByText(/Controleer deze brief in de app\./)).toBeVisible();
+    expect(screen.queryByText(/IP-adres/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Opnieuw proberen" })).not.toBeInTheDocument();
+  });
+
   it("says a document in processing is still being read", async () => {
     server.use(
       ...loggedInHandlers(),
@@ -1216,6 +1250,8 @@ describe("a letter the server no longer shows to this person", () => {
     server.use(...loggedInHandlers(), ...documentHandlers());
     renderRealApp(path);
     await screen.findByRole("heading", { level: 1, name: "Belastingdienst" });
+    // The browser keeps the title in its history: never the sender.
+    expect(document.title).toBe("Brief - Brievie");
     server.use(
       http.get(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}`, () =>
         HttpResponse.json(errorBody("document_not_found", "We kunnen dit document niet vinden."), {
@@ -1227,7 +1263,7 @@ describe("a letter the server no longer shows to this person", () => {
     expect(await screen.findByText("We kunnen dit document niet vinden.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Brief" })).toBeInTheDocument();
     expect(document.body).not.toHaveTextContent("Belastingdienst");
-    expect(document.title).not.toContain("Belastingdienst");
+    expect(document.title).toBe("Brief - Brievie");
     expect(screen.queryByText("Tekst van de brief")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^Markeer als/ })).not.toBeInTheDocument();
 

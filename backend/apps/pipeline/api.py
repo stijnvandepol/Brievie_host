@@ -307,7 +307,10 @@ def _invalid(error: AiSettingsError) -> ApiError:
             "Een AI-dienst op internet moet een openbaar adres hebben, "
             "geen intern IP-adres. Kies de optie voor je eigen netwerk."
         ),
-        "not_local": _("Dit adres ligt niet op je eigen netwerk."),
+        "not_local": _(
+            "Dit adres ligt niet op je eigen netwerk. Vul het IP-adres van je AI in, "
+            "zoals 192.168.1.20."
+        ),
         "address_invalid": _("Dit adres van de AI-dienst klopt niet."),
         "cloud_model": _(
             "Dit model draait bij Ollama op internet, niet op je eigen netwerk. Kies een "
