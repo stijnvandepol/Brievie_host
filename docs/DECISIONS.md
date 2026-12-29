@@ -7565,22 +7565,29 @@ was lost. The notice already promised that such a letter waits; its text and ver
   appointment. "Per 1 januari wijzigt ons tarief" beside a dated payment does not stop it.
 - **A date without a year** that passed at most 120 days ago is that day ("uw brief van 2 november");
   any other is read as the next one, except after "uw brief van" and the like: that day was.
-- **A term counts from the day after the letter's date**, not from today: a letter that waited may hold
-  one that has passed. The letter's own date does not count; in a table it often follows "Vervaldatum".
+- **A term counts from the letter's date**, not from today: a letter that waited may hold one that has
+  passed. On the letter's own date the term word must stand on the same line, as in a table that date
+  often comes right under "Vervaldatum". A table read as one line ("Factuurdatum Vervaldatum 3 november")
+  cannot be told from a term and waits.
+- **A day that does not exist** ("vóór 31 november") after a term word is a term no task has: a misread.
+- **A hyphen at the end of a line** may break a word ("bin-/nen") or not ("Let op-/binnen 14 dagen"). The
+  letter is read both ways, and a term in either counts.
 - **`term_phrase` quotes the new terms too** ("Datum nodig"), not a demand to act at once or an
   appointment: those hold no date to fill in. "Over twee weken" and "voor vrijdag" only when the letter
-  names no other term.
+  names no other term, and "t/m vrijdag" or "termijnbedrag" only when there is nothing else at all.
 - **Known costs.** These wait now, also with a correctly dated payment: an invoice that says "binnen 14
   dagen" beside its printed due date or has a period "t/m" a day ahead, "over 12 maanden", "u heeft 2
-  jaar garantie", "al 25 jaar voor u", and "zo snel mogelijk" about the sender. Without a dated task also
+  jaar garantie", "al 25 jaar voor u", "zo snel mogelijk" about the sender, and "vandaag", "morgen",
+  "volgende week" or a part of a weekday ("dinsdagavond") in any sentence. Without a dated task also
   "bel voor een afspraak" and a day ahead that asks nothing.
 - **Known misses.** Of 128 hard sentences written to break it, 36 still confirm without a task and 59 beside
   a dated payment (97 and 128 before). By class:
   - a bare period: "ligt zes weken ter inzage", "de opzegtijd is een maand", "na acht weken verhoogd";
   - an event instead of a day: "voor de kerstvakantie", "voor de ingangsdatum", "tot het nieuwe jaar";
+  - a bare weekday or count: "kom maandag", "for Friday", "by Friday, 5 pm", "na 14 dagen";
   - vague words: "tijdig", "eerstdaags", "binnen korte tijd", "betaal nu";
-  - a form of a date that is not read: "15/1", "15-01 09:45", "geldig tot 01/2027", "de vijftiende
+  - a form of a date that is not read: "15/1", "uiterlijk 18.12", "uiterlijk vr. 18e", "15-01 09:45", "geldig tot 01/2027", "de vijftiende
     januari", "in januari";
-  - damage by OCR: "b1nnen", "binnen14", "15 januarl", "15-O1-2027";
+  - damage by OCR: "b1nnen", "binnen14", "15 januarl", "15-O1-2027", and a word broken by a soft hyphen or U+2010;
   - beside a dated payment also every day ahead without a term word ("wij schrijven het rond 28 november
     af", "verwacht op 15 januari"), and two duties on one day of which the AI found one.

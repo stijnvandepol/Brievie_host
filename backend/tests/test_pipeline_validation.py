@@ -257,6 +257,16 @@ def test_dates_in_dutch_text() -> None:
     }  # fmt: skip
 
 
+@pytest.mark.parametrize("text", ["15 apr\u0131l 2027", "15 APR\u0130L 2027"])
+def test_dates_in_reads_a_month_with_another_i(text: str) -> None:
+    # `re.IGNORECASE` matches these letters; the month name then has to be known too.
+    assert dates_in(text) == {date(2027, 4, 15)}
+
+
+def test_dates_in_reads_a_month_with_a_long_s() -> None:
+    assert dates_in("15 augu\u017ftus 2027") == {date(2027, 8, 15)}
+
+
 def test_amounts_in_dutch_text() -> None:
     text = "€ 1.234,56 en 1234.56 en EUR 12,- en 99,95 en 1 000,00 en € 2.500 en EUR 40"
 

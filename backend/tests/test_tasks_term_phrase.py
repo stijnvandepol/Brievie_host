@@ -7,7 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from apps.pipeline.autopilot import TERM_PHRASE_MAX, mentions_term, term_phrase
+from apps.pipeline.autopilot import (
+    _TERM_PATTERNS,
+    TERM_PHRASE_MAX,
+    _readings,
+    mentions_term,
+    term_phrase,
+)
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -39,6 +45,18 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
         ),
         ("U krijgt over twee weken bericht.", "over twee weken bericht"),
         ("Betaal bin-\nnen 14 dagen.", "binnen 14 dagen"),
+        ("Let op-\nbinnen 14 dagen reageren.", "binnen 14 dagen reageren"),
+        # Term words that say little come last.
+        (
+            "Wij geven u 14 dagen. Bel van maandag t/m vrijdag.",
+            "geven u 14 dagen",
+        ),
+        (
+            "Het termijnbedrag wijzigt. U krijgt over twee weken bericht.",
+            "over twee weken bericht",
+        ),
+        ("Bel van maandag t/m vrijdag.", "t/m vrijdag"),
+        ("Bel over twee weken, dus t/m 1 december.", "t/m 1 december"),
         # They stop the autopilot, but hold no date to fill in.
         ("Stuur het per omgaande terug.", ""),
         ("Bel voor een afspraak.", ""),
@@ -79,17 +97,26 @@ def test_term_phrase_masks_a_bsn() -> None:
         "over twee weken",
     ],
 )
-def test_a_term_phrase_implies_a_term(text: str) -> None:
-    # Not the other way round: "per omgaande" is a term for the autopilot, without a date.
-    assert mentions_term(text) or not term_phrase(text)
+def test_a_term_phrase_is_there_when_a_term_pattern_matches(text: str) -> None:
+    # "Per omgaande" and "uw afspraak" are a term for the autopilot, without a date to fill in.
+    _agrees(text)
 
 
-def test_a_term_phrase_implies_a_term_on_the_trial_letters() -> None:
-    letters: dict[str, str] = json.loads((FIXTURES / "trial_letters.json").read_text())
-    for number, text in letters.items():
-        if number.startswith("_"):
-            continue
-        assert mentions_term(text) or not term_phrase(text), number
+def test_a_term_phrase_agrees_on_the_fixture_letters() -> None:
+    trial: dict[str, str] = json.loads((FIXTURES / "trial_letters.json").read_text())
+    for number, text in trial.items():
+        if not number.startswith("_"):
+            _agrees(text)
+    for name in ("subject_letters_tune.json", "subject_letters_check.json"):
+        letters: list[dict[str, str]] = json.loads((FIXTURES / name).read_text())
+        for letter in letters:
+            _agrees(letter["text"])
+
+
+def _agrees(text: str) -> None:
+    named = any(p.search(reading) for reading in _readings(text) for p in _TERM_PATTERNS)
+    assert bool(term_phrase(text)) == named, text
+    assert mentions_term(text) or not named, text
 
 
 def _seconds(text: str) -> float:

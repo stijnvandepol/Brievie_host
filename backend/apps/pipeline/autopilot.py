@@ -14,6 +14,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import date, timedelta
 from decimal import Decimal
+from itertools import product
 from uuid import UUID
 
 from django.db.models import Case, IntegerField, Value, When
@@ -40,6 +41,7 @@ from apps.pipeline.validation import (
     MONTH_NAMES_PATTERN,
     MONTH_NUMBERS,
     ValidatedValue,
+    plain_letters,
 )
 from apps.rules.engine import evaluate, holds_on_settled
 from apps.rules.facts import active_specs, facts_for
@@ -313,7 +315,7 @@ _WITHIN = re.compile(
 # number in the letter starts it.
 _COUNTED_TERM = re.compile(
     # Not the minutes of a clock time: "10.00 uur na het overleg".
-    r"\b(?<!\d[.:])(?:(?:"
+    r"\b(?!(?<=\d[.:])\d{2}\s*(?:uur|uren)\b)(?:(?:"
     + _VAGUE_COUNTS
     + r")|"
     + _ONE_COUNT
@@ -327,6 +329,7 @@ _COUNTED_TERM = re.compile(
     r"|vanaf\b|nadat\b|v[oó][oó]r\b|van\s+tevoren\b|vooraf\b))",
     re.IGNORECASE,
 )
+_SHORT_WEEKDAYS = "ma|di|wo|do|vr|za|zo"
 _WEEKDAYS = "maandag|dinsdag|woensdag|donderdag|vrijdag|zaterdag|zondag"
 _DATE = (
     r"(?:\d{4}-\d{2}-\d{2}"
@@ -387,13 +390,15 @@ _VAGUE_MOMENT = re.compile(
     r"|\buiterlijk\s+(?:deze|volgende|komende)\s+maand\b",
     re.IGNORECASE,
 )
-# A weekday whose date the letter does not print; "vrijdag 18 december" is a printed date.
+# A weekday without a date that `_PRINTED_DATES` reads behind it; it reads "vrijdag 18
+# december" and "vrijdag 18-12-2026", not "vrijdag 18-12".
 _NO_DATE_NEXT = (
-    r"(?!,?\s+\d{1,2}(?:(?:e|de|ste)?\s+(?:" + MONTH_NAMES_PATTERN + r")\b|[-/]\d|\.\d{1,2}\.\d))"
+    r"(?!,?\s+\d{1,2}(?:(?:e|de|ste)?\s+(?:" + MONTH_NAMES_PATTERN + r")\b|[-/.]\d{1,2}[-/.]\d))"
 )
 # "voor vrijdag", "uiterlijk op vrijdag", "komende donderdag", "dinsdagochtend", "donderdag
 # om tien uur", "maandag tussen 9 en 12 uur", "donderdag, 19.30 uur", "volgende week". Not
-# "maandag van 9.00 tot 17.00 uur": opening hours.
+# opening hours: "maandag van 9.00 tot 17.00 uur", "donderdagavond langer open".
+_OPENING_HOURS = r"(?!\s+(?:(?:zijn|is)\s+(?:wij|we)\s+)?(?:langer\s+)?(?:open|geopend|gesloten)\b)"
 _WEEKDAY_TERM = re.compile(
     r"\b(?:v[oó][oó]r|tegen|uiterlijk|niet\s+later\s+dan|aanstaande|komende|volgende|a\.s\.)\s+"
     r"(?:op\s+)?(?:"
@@ -404,11 +409,12 @@ _WEEKDAY_TERM = re.compile(
     + _WEEKDAYS
     + r")(?:ochtend|morgen|middag|avond)\b"
     + _NO_DATE_NEXT
+    + _OPENING_HOURS
     + r"|\b(?:"
     + _WEEKDAYS
     + r"),?\s+(?:(?:om|te)\s+(?:\d|half\b|kwart\b|"
     + _NUMBER_WORDS
-    + r")|tussen\s+\d|\d{1,2}[.:]\d{2}\s*uur\b)"
+    + r")|tussen\s+\d|\d{1,2}[.:]\d{2}\s*uur\b(?!\s*(?:tot|-)\s*\d))"
     r"|\b(?:volgende|komende)\s+week\b|\buiterlijk\s+deze\s+week\b"
     r"|\bdeze\s+week\s+nog\b|\bnog\s+deze\s+week\b",
     re.IGNORECASE,
@@ -440,7 +446,7 @@ _ENGLISH_VAGUE = re.compile(
     r"(?!\s+(?:of\s+)?(?:" + _EN_MONTHS + r")\b)"
     r"|\b(?:by|before|until|no\s+later\s+than|due(?:\s+on)?)\s+(?:(?:next|this)\s+)?"
     r"(?:" + _EN_WEEKDAYS + r")\b"
-    r"(?!,?\s+(?:the\s+)?(?:\d|(?:" + _EN_MONTHS + "|" + _EN_SHORT_MONTHS + r")\b))"
+    r"(?!,?\s+(?:\d|(?:" + _EN_MONTHS + r")\b))"
     r"|\b(?:" + _EN_WEEKDAYS + r")\s+at\s+\d|\bdue\s+(?:up)?on\s+receipt\b|\btomorrow\b",
     re.IGNORECASE,
 )
@@ -480,22 +486,42 @@ _APPOINTMENT = re.compile(
 _OPEN_TERMS = (_WITHIN, _COUNTED_TERM, _TIME_GIVEN, _VAGUE_MOMENT, _WEEKDAY_TERM, _ENGLISH_VAGUE)
 # The terms whose words `term_phrase` quotes for a task without a date.
 _TERM_PATTERNS = (*_OPEN_TERMS, _BEFORE_A_DATE, _TERM_WORDS, _ENGLISH_BEFORE_A_DATE)
-# Quoted only when the letter names no other: "u krijgt over twee weken bericht" is often
-# about the sender.
-_WEAK_TERMS = (_TIME_GIVEN, _WEEKDAY_TERM)
-_STRONG_TERMS = tuple(p for p in _TERM_PATTERNS if p not in _WEAK_TERMS)
+# The term words that say little by themselves: "maandag t/m vrijdag", "het termijnbedrag".
+_TELLING_WORDS = re.compile(
+    r"(?!termijnbedrag|(?:t/m|tot\s+en\s+met)\s+(?!\d))(?:" + _TERM_WORDS.pattern + r")",
+    re.IGNORECASE,
+)
+# The same patterns in the order `term_phrase` quotes them: a rank only when no earlier one
+# is in the letter. "U krijgt over twee weken bericht" is often about the sender.
+_PHRASE_RANKS = (
+    (
+        _WITHIN,
+        _COUNTED_TERM,
+        _VAGUE_MOMENT,
+        _ENGLISH_VAGUE,
+        _BEFORE_A_DATE,
+        _ENGLISH_BEFORE_A_DATE,
+        _TELLING_WORDS,
+    ),
+    (_TIME_GIVEN, _WEEKDAY_TERM),
+    (_TERM_WORDS,),
+)
 
-# A word broken over two lines ("bin-\nnen"): letters on both sides, so no date or number.
+# A line break after a hyphen, with a letter on both sides (so no date or number).
 _BROKEN_WORD = re.compile(r"(?<=[^\W\d_])-[ \t\r]{0,3}\n[ \t]{0,3}(?=[^\W\d_])")
-# The dotless i, the dotted I and the long s: `re.IGNORECASE` takes them for "i" and "s", but
-# no month name is spelled with them. And the wrong accent of "vòòr".
-_LOOKALIKES = str.maketrans({"\u0131": "i", "\u0130": "i", "\u017f": "s", "ò": "ó", "Ò": "Ó"})
+_WRONG_ACCENTS = str.maketrans({"ò": "ó", "Ò": "Ó"})
 
 
-def _readable(text: str) -> str:
+def _readings(text: str) -> tuple[str, ...]:
     """The text as the term patterns read it: NFC (OCR and PDF text often holds "vóór" as
-    `o` plus a combining accent), lookalike letters replaced, broken words joined."""
-    return _BROKEN_WORD.sub("", unicodedata.normalize("NFC", text).translate(_LOOKALIKES))
+    `o` plus a combining accent), without lookalike letters or the wrong accent of "vòòr".
+
+    Twice when a hyphen ends a line: with the parts joined ("bin-\\nnen") and as it stands
+    ("Let op-\\nbinnen 14 dagen"). Which of the two it is, nobody can tell; both are read.
+    """
+    text = plain_letters(unicodedata.normalize("NFC", text)).translate(_WRONG_ACCENTS)
+    joined = _BROKEN_WORD.sub("", text)
+    return (text,) if joined == text else (joined, text)
 
 
 def mentions_term(text: str) -> bool:
@@ -507,17 +533,17 @@ def mentions_term(text: str) -> bool:
 
     Pure, and linear in the text (bounded or non-nested quantifiers). The models miss such
     terms, so a letter that names one is not confirmed unless every action has a date. The
-    text is read as `_readable` gives it. Blocking too often is better than too rarely: a
+    text is read as `_readings` gives it. Blocking too often is better than too rarely: a
     word that merely contains "termijn" matches too. A bare date is `_dates_ahead`'s: it
     needs today.
     """
-    text = _readable(text)
-    return any(p.search(text) for p in (*_TERM_PATTERNS, _URGENT, _APPOINTMENT))
+    patterns = (*_TERM_PATTERNS, _URGENT, _APPOINTMENT)
+    return any(p.search(reading) for reading in _readings(text) for p in patterns)
 
 
 def _names_open_term(text: str) -> bool:
-    """Whether `text` (`_readable`) names a term without a printed day ("binnen 14 dagen"). A task's
-    deadline is always a printed date, so no task can hold this one."""
+    """Whether `text` (of `_readings`) names a term without a printed day ("binnen 14
+    dagen"). A task's deadline is always a printed date, so no task can hold this one."""
     return any(p.search(text) for p in (*_OPEN_TERMS, _URGENT))
 
 
@@ -554,20 +580,29 @@ _PRINTED_DATES = (
         r"(?<![\d/.-])(?P<month>0?[1-9]|1[0-2])/(?P<day>1[3-9]|2\d|3[01])/" + _YEAR + r"(?![\d/])"
     ),
     re.compile(
-        r"\b(?:v[oó][oó]r|tot|uiterlijk|t/m|before|by|until)[:\s]+(?P<year>)"
+        r"\b(?:v[oó][oó]r|tot|uiterlijk|t/m|before|by|until|(?:later|due)\s+(?:dan|than|on))"
+        r"[:\s]+(?P<year>)(?:op\s+)?(?:(?:"
+        + _WEEKDAYS
+        + "|"
+        + _EN_WEEKDAYS
+        + r"|(?:"
+        + _SHORT_WEEKDAYS
+        + r")\.?),?\s+)?"
         r"(?P<day>\d{1,2})[-/](?P<month>\d{1,2})(?!\d|[-/.]\d)",
         re.IGNORECASE,
     ),
 )
 # What makes the date right after it a term: "uiterlijk op", "Uiterste betaaldatum:", "tot".
-# Between a term word and its date may stand a clock time or "a.s.", no other number or stop.
+# Between a term word and its date may stand a clock time, "a.s.", "d.d." or a short weekday
+# ("vr."), no other number or stop.
 _CUE_WINDOW = 90
 _TERM_CUE = re.compile(
     r"(?:" + _TERM_WORDS.pattern + r")"
-    r"(?:a\.s\.|\d{1,2}(?:[.:]\d{2})?(?=\s*uur)|[^\d.!?]){0,60}$"
+    r"(?:a\.s\.|d\.d\.|\b(?:" + _SHORT_WEEKDAYS + r")\.(?=\s+$)|\d{1,2}:\d{2}"
+    r"|\d{1,2}(?:\.\d{2})?(?=\s*u(?:ur)?\b)|[^\d.!?]){0,60}$"
     r"|\b(?:v[oó][oó]r|tot|before|by|until)[:\s]+(?:(?:de|the)\s+)?"
-    r"(?:(?:a\.s\.|aanstaande|komende|next)\s+)?"
-    r"(?:(?:" + _WEEKDAYS + "|" + _EN_WEEKDAYS + r"),?\s+)?$",
+    r"(?:(?:a\.s\.|aanstaande|komende|volgende|next|this)\s+)?"
+    r"(?:(?:" + _WEEKDAYS + "|" + _EN_WEEKDAYS + r"|(?:" + _SHORT_WEEKDAYS + r")\.?),?\s+)?$",
     re.IGNORECASE,
 )
 # "uw brief van 12 juni": a date without a year here is a day that was, however long ago.
@@ -577,34 +612,52 @@ _REFERENCE = re.compile(
 # A date without a year that passed at most this long ago is that day ("uw brief van 2
 # november"); any other is read as the next one, so an old one blocks rather than slips by.
 _JUST_PASSED = timedelta(days=120)
+# Stands for a day that does not exist: later than any deadline, so no task ever has it.
+_NO_SUCH_DAY = date.max
 
 
 def _dates_ahead(text: str, today: date, letter_date: date) -> tuple[set[date], set[date]]:
-    """The days after today that `text` (`_readable`) prints, and the days that are a term:
-    a day after a term word, or any day ahead in a letter that names an appointment.
+    """The days after today that `text` (of `_readings`) prints, and the days that are a
+    term: a day after a term word, or any day ahead in a letter that names an appointment.
 
-    A term counts from the day after the letter's date, also when it has passed since: the
-    letter waited, and a person must know. The letter's own date is none: in a table it
-    often stands right after "Vervaldatum". Linear in the text: each date looks back over a
-    fixed window."""
+    A term counts from the letter's date, also when it has passed since: the letter waited,
+    and a person must know. On the letter's own date the term word must stand on the same
+    line: in a table that date often comes right under "Vervaldatum". A day that does not
+    exist ("vóór 31 november") is a term too, as `_NO_SUCH_DAY`. Linear in the text: each
+    date looks back over a fixed window."""
     appointment = _APPOINTMENT.search(text) is not None
     ahead: set[date] = set()
     terms: set[date] = set()
     for pattern in _PRINTED_DATES:
         for found in pattern.finditer(text):
             day = _day_of(found["day"], found["month"], found["year"] or "", today)
-            if day is None or day <= letter_date:
+            if day is None:
+                if not _meant_as_date(found["day"], found["month"], found["year"] or ""):
+                    continue
+                day = _NO_SUCH_DAY
+            if day < letter_date:
                 continue
             # Where the date itself starts, whichever of its parts comes first.
             start = min(found.start(part) for part in ("day", "month", "year") if found[part])
             before = text[max(0, start - _CUE_WINDOW) : start]
             if not found["year"] and _REFERENCE.search(before):
                 continue
-            if day > today:
+            if day == letter_date:
+                before = before.rsplit("\n", 1)[-1]
+            is_ahead = today < day < _NO_SUCH_DAY
+            if is_ahead:
                 ahead.add(day)
-            if (appointment and day > today) or _TERM_CUE.search(before):
+            if (appointment and is_ahead) or _TERM_CUE.search(before):
                 terms.add(day)
     return ahead, terms
+
+
+def _meant_as_date(day: str, month: str, year: str) -> bool:
+    """Whether what is no day still looks like one ("31 november", "31-11"), and not like a
+    range ("voor 12-14 personen")."""
+    if year or not month.isdigit():
+        return True
+    return 1 <= int(day) <= 31 and 1 <= int(month) <= 12
 
 
 def _day_of(day: str, month: str, year: str, today: date) -> date | None:
@@ -634,22 +687,24 @@ TERM_PHRASE_MAX = 200
 
 def term_phrase(text: str) -> str:
     """The words of the letter that name a term, for a task without a date ("binnen zes
-    weken na dagtekening bezwaar maken"): from the first term `mentions_term` finds (a
-    weak one, `_WEAK_TERMS`, only when there is no other) to
-    the end of that sentence, whitespace collapsed, BSNs masked, at most 200 characters
-    (cut on a word boundary). Empty when `mentions_term(text)` is false, and when only a
-    demand to act at once or an appointment makes it true: those words are no date to fill in.
+    weken na dagtekening bezwaar maken"): from the first term of the highest rank
+    (`_PHRASE_RANKS`) to the end of that sentence, whitespace collapsed, BSNs masked, at most
+    200 characters (cut on a word boundary). Empty when `mentions_term(text)` is false, and
+    when only a demand to act at once or an appointment makes it true: those words are no
+    date to fill in.
 
-    Pure and linear in the text: the term patterns of `mentions_term`, each searched once,
+    Pure and linear in the text: the term patterns of `mentions_term`, each searched once a reading,
     then one search for the sentence's end.
     """
-    text = _readable(text)
-    found = [m for m in (p.search(text) for p in _STRONG_TERMS) if m is not None]
-    if not found:
-        found = [m for m in (p.search(text) for p in _WEAK_TERMS) if m is not None]
-    if not found:
+    first: re.Match[str] | None = None
+    for rank, reading in product(_PHRASE_RANKS, _readings(text)):
+        found = [m for m in (p.search(reading) for p in rank) if m is not None]
+        if found:
+            first = min(found, key=lambda m: m.start())
+            break
+    if first is None:
         return ""
-    first = min(found, key=lambda m: m.start())
+    text = first.string
     start = first.start()
     end_match = _SENTENCE_END.search(text, first.end())
     end = end_match.start() if end_match is not None else len(text)
@@ -698,7 +753,7 @@ def decide_confirmation(
         if task is None:
             return None
         tasks.append(task)
-    if _leaves_a_term(_readable(text), tasks, today, day):
+    if any(_leaves_a_term(reading, tasks, today, day) for reading in _readings(text)):
         return None
     # The invoice names a due date (any confidence): there must be a payment, and every
     # payment must carry a deadline.
@@ -722,7 +777,7 @@ def decide_confirmation(
 
 
 def _leaves_a_term(text: str, tasks: Sequence[TaskIn], today: date, letter_date: date) -> bool:
-    """Whether `text` (`_readable`) names a term that is not the date of a task.
+    """Whether `text` (of `_readings`) names a term that is not the date of a task.
 
     - A term without a printed day ("binnen 14 dagen") never is: a person looks, however
       many tasks have a date.

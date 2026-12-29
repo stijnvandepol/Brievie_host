@@ -10,7 +10,7 @@ import pytest
 
 from apps.documents.models import Document
 from apps.documents.schemas import ConfirmIn
-from apps.pipeline.autopilot import _dates_ahead, _readable, decide_confirmation, mentions_term
+from apps.pipeline.autopilot import _dates_ahead, _readings, decide_confirmation, mentions_term
 from apps.pipeline.schema import ExtractionPayload
 from apps.pipeline.validation import validate
 from apps.tasks.models import Task
@@ -531,6 +531,38 @@ def _pays_15_january(raw: dict[str, object]) -> None:
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 10 november 2026."),
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 10 november."),
         (None, "Betaal vóór 1 december 2026. Reageer vóór 10-11."),
+        # A weekday and a day in a form that is not read as a date.
+        (_no_actions, "Reageer vóór aanstaande vrijdag 18/12."),
+        (_no_actions, "Please reply by Friday the 18th."),
+        (None, "Betaal vóór 1 december 2026. Reageer vóór vrijdag 18-12."),
+        (None, "Betaal vóór 1 december 2026. Reageer vóór volgende vrijdag 18 december 2026."),
+        (None, "Betaal vóór 1 december 2026. Please reply by Friday, Dec 18."),
+        (None, "Betaal vóór 1 december 2026. Please reply by Friday 18 December 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk op 18-12."),
+        (None, "Betaal vóór 1 december 2026. Reageer tot vrijdag 18-12."),
+        (None, "Betaal vóór 1 december 2026. Reageer vóór vr. 18/12."),
+        (None, "Betaal vóór 1 december 2026. Reageer niet later dan 18-12."),
+        # A day that does not exist: a misread, not nothing.
+        (None, "Betaal vóór 1 december 2026. Reageer vóór vrijdag 31 november."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 31 november 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer vóór 31-11."),
+        # A count right behind a date.
+        (None, "Factuur van 3.11.2026.14 dagen netto. Betaal vóór 1 december 2026."),
+        # A hyphen that ends a line without breaking a word.
+        (_no_actions, "Let op-\nbinnen 14 dagen reageren."),
+        (_no_actions, "Let op-\nover 14 dagen sluiten wij af."),
+        (_no_actions, "Let op-\nby Friday reply."),
+        (None, "Betaal vóór 1 december 2026. Let op-\nvóór 18 december 2026 reageren."),
+        # More that may stand between the term word and its day.
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk vr. 18 december 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer vóór vr. 18 december 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 17:00 op 18 december 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 17.00 u op 18 december 2026."),
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk d.d. 18 december 2026."),
+        # The letter's own date with the term word on the same line. A table on one line
+        # cannot be told from it and waits too.
+        (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 3 november 2026."),
+        (None, "Factuurdatum Vervaldatum 3 november 2026. Betaal vóór 1 december 2026."),
         # A letter that is no "i" or "s" in a month name.
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 15 apr\u0131l 2027."),
         (_no_actions, "Wij verwachten u op 15 augu\u017ftus 2027."),
@@ -565,6 +597,14 @@ def test_a_term_that_is_no_task_keeps_the_letter_a_proposal(
             None,
             "Datum Vervaldatum\n3 november 2026 1 december 2026\nBetaal vóór 1 december 2026.",
         ),
+        (None, "Betaal vóór 1 december 2026, dus uiterlijk dinsdag 1-12-2026."),
+        (None, "Betaal vóór 1 december 2026, dus uiterlijk op 1-12."),
+        # A range is no date.
+        (None, "Betaal vóór 1 december 2026. De zaal is voor 12-14 personen."),
+        # Opening hours.
+        (_no_actions, "Donderdagavond langer open, ook zonder rij."),
+        (_no_actions, "Donderdagavond zijn wij langer open."),
+        (None, "Betaal vóór 1 december 2026. Open: maandag 9.00 uur tot 17.00 uur."),
         # A date without a year in a reference is never ahead, however long ago it was.
         (_no_actions, "Dit is het antwoord op uw aanvraag van 12 juni."),
         (_no_actions, "Dit is het antwoord op uw brief van 12 maart."),
@@ -575,6 +615,19 @@ def test_a_term_that_is_no_task_keeps_the_letter_a_proposal(
 )
 def test_a_letter_without_a_loose_term_still_confirms(change: Change | None, sentence: str) -> None:
     assert build(change, text=HEAD + sentence) is not None
+
+
+def test_a_term_on_the_day_the_letter_is_written_and_read_needs_a_task() -> None:
+    def change(raw: dict[str, object]) -> None:
+        raw["dagtekening"] = {
+            "waarde": "2026-11-14",
+            "bron": "Datum 14 november 2026",
+            "zekerheid": 0.95,
+        }
+
+    letter = "Belastingdienst\nDatum 14 november 2026\nBetaal vóór 1 december 2026."
+    assert build(change, text=letter) is not None
+    assert build(change, text=letter + " Reageer uiterlijk 14 november 2026.") is None
 
 
 def test_two_terms_with_a_day_need_a_task_for_each_day() -> None:
@@ -599,7 +652,7 @@ def test_no_letter_a_month_pattern_accepts_is_unknown_to_the_reader() -> None:
     # would be matched and then not found.
     everything = "".join(chr(n) for n in range(128, sys.maxunicode + 1) if not 0xD800 <= n < 0xE000)
     for letter in re.findall("[a-z]", everything, re.IGNORECASE):
-        assert _readable(letter).isascii(), hex(ord(letter))
+        assert all(reading.isascii() for reading in _readings(letter)), hex(ord(letter))
 
 
 NO_TERM_TEXT = (
@@ -773,6 +826,10 @@ def test_a_description_over_the_limit_stays_a_proposal() -> None:
         "vrijdag om vrijdag, " * 10_000,
         "komende op " * 20_000,
         "a-\n" * 70_000,
+        "uiterlijk vr. vr. 17:00 d.d. 1-12-2027 " * 5_000,
+        "donderdagavond zijn wij langer " * 6_000,
+        "maandag 9.00 uur - " * 10_000,
+        "t/m " * 40_000,
         "a-" + " " * 200_000 + "a",
         "uw brief van 12 juni " * 10_000,
         "uiterlijk " * 6 + "a" * 100_000,
