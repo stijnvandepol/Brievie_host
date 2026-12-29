@@ -102,12 +102,14 @@ de AI op pauze.
 
 ### Beveiliging
 
-- **Trage verbindingen kunnen Brievie veel minder makkelijk stilleggen.** Iemand in je netwerk kon
-  zonder in te loggen met acht heel trage verzoeken zorgen dat niemand Brievie nog kon gebruiken.
-  Brievie wacht nu tot een gewoon verzoek helemaal binnen is, stopt een verbinding die te traag
-  is, en wacht niet meer op iemand die de bestanden van de webinterface heel langzaam ophaalt.
-  Nog niet dicht: iemand die expres veel grotere verzoeken stuurt en die daarna traag afmaakt, en
-  iemand die is ingelogd en heel langzaam uploadt of downloadt. Een brief scannen op een trage
+- **Trage verbindingen leggen Brievie niet meer stil.** Iemand in je netwerk, of op internet als de
+  webinterface daar open staat, kon zonder in te loggen met acht heel trage verzoeken zorgen dat
+  niemand Brievie nog kon gebruiken. Brievie wacht nu tot een verzoek helemaal binnen is, stopt een
+  verbinding die te traag is, en wacht niet meer op iemand die de bestanden van de webinterface heel
+  langzaam ophaalt. Een gewoon verzoek mag nog 64 KB groot zijn. Dat is ruim genoeg voor alles wat de
+  app en de webinterface sturen. Voor een brief controleren en voor uploaden gelden de oude grenzen.
+  Nog niet dicht: iemand die is ingelogd en heel langzaam uploadt of downloadt, en iemand die
+  heel veel verbindingen tegelijk opent en zo het geheugen vult. Een brief scannen op een trage
   telefoon blijft werken. Na de eerste minuut is 8 KB per seconde genoeg. Een heel grote upload van
   32 MB heeft ongeveer 36 KB per seconde nodig, want na 15 minuten stopt Brievie ermee.
 - **AI op je eigen netwerk blijft echt op je eigen netwerk.** Brievie controleerde niet waar een naam

@@ -47,8 +47,9 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   `apps.common.outbound`): the name is looked up once per request and only an address on the own
   network is dialled. An address is judged by one rule when saved and when dialled
   (`outbound.may_be_on_own_network`, `judge_own_network`); a name is judged only when dialled.
-- In the Caddyfile the first 64 KiB of a general body are buffered before the api hears of it; an
-  upload is not, so an endpoint on that route must refuse an unknown caller before it reads the body.
+- In the Caddyfile a general body is at most 64 KiB and complete before the api hears of it. An
+  operation that needs more gets its own handle, only when its auth runs before the body is read:
+  the uploads and `confirmDocument` (`tests/test_common_unread_body.py`).
   Caddy serves `/assets/*` itself, only on the routes of `BRIEVIE_WEB_ROUTES` (`entry.web_routes`):
   `PublicRouteGate` does not see those requests.
 - Text goes to an external AI service only with a recorded consent for that address

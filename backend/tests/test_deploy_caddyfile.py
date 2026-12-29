@@ -46,39 +46,91 @@ def test_document_upload_has_its_own_body_limit() -> None:
     general = handle_block("handle {")
     assert re.search(r"request_body\s*\{\s*max_size \{\$BRIEVIE_MAX_UPLOAD_BYTES\}", upload)
     assert "BRIEVIE_MAX_BODY_BYTES" not in upload
-    assert re.search(r"request_body\s*\{\s*max_size \{\$BRIEVIE_MAX_BODY_BYTES\}", general)
-    assert "BRIEVIE_MAX_UPLOAD_BYTES" not in general
-    assert len(re.findall(r"request_body\s*\{", CADDYFILE)) == 2
+    assert re.search(r"request_body\s*\{\s*max_size 65536\s*\}", general)
+    assert "BRIEVIE_MAX" not in code(general)
+    assert len(re.findall(r"request_body\s*\{", CADDYFILE)) == 3
     assert "import to_api {args[0]}" in upload
     assert "import to_api {args[0]}" in general
 
 
-def test_an_ordinary_body_is_taken_in_whole_before_the_api_hears_of_it() -> None:
+def test_a_general_body_is_complete_before_the_api_hears_of_it() -> None:
     """Audit 28-12, B1: the api answers 8 requests at once (gthread, 2 x 4), and a body that
-    came in a byte at a time held one each. Caddy takes the first 64 KiB of a general body in
-    first: every ordinary JSON request fits, and 250 streams of one HTTP/2 connection hold
-    16 MiB, not 650. A larger body passes on under the same times. An upload is not buffered;
-    `SessionAuth` and the device token refuse an unknown caller before its body is read."""
+    came in a byte at a time held one each. Caddy takes a general body in first. The buffer is
+    one byte more than the limit: a body that fills the buffer would be passed on unfinished.
+    Not the api's 2.6 MB: 250 streams of one HTTP/2 connection would hold 650 MB."""
     assert "request_buffers {args[1]}" in block("(to_api) {")
-    general = code(handle_block("handle {")).splitlines()
-    upload = code(handle_block("handle @documentUpload {")).splitlines()
-    assert "\t\timport to_api {args[0]} 65536" in general
-    assert "\t\timport to_api {args[0]} 0" in upload
+    general = code(handle_block("handle {"))
+    limit = re.search(r"max_size (\d+)", general)
+    buffer = re.search(r"import to_api \{args\[0\]\} (\d+)", general)
+    assert limit
+    assert buffer
+    assert (int(limit.group(1)), int(buffer.group(1))) == (65536, 65537)
     assert "unlimited" not in code(CADDYFILE)
 
 
-def test_the_buffer_holds_the_largest_text_a_general_request_may_have() -> None:
-    """The largest text field of a JSON request is a CA certificate (20,000 characters)."""
-    from apps.integrations.schemas import IntegrationIn
+def test_only_routes_that_refuse_a_stranger_unread_take_an_unfinished_body() -> None:
+    """The uploads and `confirmDocument`: their auth runs before the body is read
+    (`test_common_unread_body`)."""
+    upload = code(handle_block("handle @documentUpload {"))
+    assert "\t\timport to_api {args[0]} 0" in upload.splitlines()
+    matcher = handle_block("@confirm {").split()
+    pattern = "^/api/v1/workspaces/[^/]+/documents/[^/]+/confirm$"
+    assert matcher == ["method", "POST", "path_regexp", pattern]
+    confirm = code(handle_block("handle @confirm {"))
+    assert re.search(r"max_size \{\$BRIEVIE_MAX_BODY_BYTES\}", confirm)
+    assert "\t\timport to_api {args[0]} 65537" in confirm.splitlines()
 
-    longest = [
-        part.max_length
-        for part in IntegrationIn.model_fields["ca_pem"].metadata
-        if hasattr(part, "max_length")
-    ]
-    match = re.search(r"import to_api \{args\[0\]\} (\d+)", handle_block("handle {"))
-    assert match
-    assert 3 * max(longest) <= int(match.group(1)) <= 256 * 1024
+
+CONTRACT = Path(__file__).resolve().parents[2] / "docs" / "api" / "openapi.json"
+# Lists without a maximum in the contract, whose length the service checks: at most 500
+# documents, 20 name variants of 100 characters, and a handful of days.
+BOUND_IN_THE_SERVICE = {
+    "RuleRunOnDocumentsIn.document_ids": 500,
+    "PersonIn.name_variants": 20,
+    "AlertsIn.alert_days": 30,
+}
+
+
+def longest(schemas: dict[str, dict[str, object]], schema: object, name: str = "") -> int:
+    """About how many characters a value of `schema` may have as JSON. A text without a
+    maximum is a code of a closed list, or checked by the service: counted as 100."""
+    assert isinstance(schema, dict)
+    if "$ref" in schema:
+        target = str(schema["$ref"]).rsplit("/", 1)[-1]
+        return longest(schemas, schemas[target], target)
+    if schema.get("type") == "object":
+        parts = schema.get("properties", {})
+        assert isinstance(parts, dict)
+        return sum(
+            len(key) + 6 + longest(schemas, part, f"{name}.{key}") for key, part in parts.items()
+        )
+    if schema.get("type") == "array":
+        most = schema.get("maxItems") or BOUND_IN_THE_SERVICE[name]
+        assert isinstance(most, int)
+        return most * (3 + longest(schemas, schema["items"], name))
+    if schema.get("format") == "uuid":
+        return 38
+    size = schema.get("maxLength", 100)
+    assert isinstance(size, int)
+    return size
+
+
+def test_every_other_request_fits_the_general_limit() -> None:
+    """A new operation with a larger body needs a handle of its own, on the condition above."""
+    contract = json.loads(CONTRACT.read_text())
+    schemas = contract["components"]["schemas"]
+    sizes = {}
+    for path in contract["paths"].values():
+        for operation in path.values():
+            content = operation.get("requestBody", {}).get("content", {})
+            if "application/json" in content:
+                body = content["application/json"]["schema"]
+                sizes[operation["operationId"]] = longest(schemas, body)
+    # Its quotes have no maximum; with 500 characters each a full form is about 62 KB.
+    del sizes["confirmDocument"]
+    assert len(sizes) > 70
+    # Twice: a character may be more than one byte.
+    assert {name: size for name, size in sizes.items() if 2 * size > 65536} == {}
 
 
 def test_caddy_serves_the_web_apps_files_itself() -> None:
@@ -89,6 +141,8 @@ def test_caddy_serves_the_web_apps_files_itself() -> None:
     assert matcher == [
         ["method", "GET", "HEAD"],
         ["path", "/assets/*"],
+        # The folder itself is no file: its empty 404 would be kept for ten years.
+        ["not", "path", "*/"],
         ["vars", "brievie_route", "{$BRIEVIE_WEB_ROUTES:private}"],
         ["file", "{"],
         ["root", "/app/webdist"],
@@ -198,8 +252,8 @@ def test_every_proxy_to_the_api_sets_the_three_edge_headers() -> None:
         "header_up X-Brievie-Peer-IP {remote_host}",
     ):
         assert line in to_api, line
-    # Both limits go through it, and the one site imports the routes.
-    assert code(CADDYFILE).count("import to_api {args[0]} ") == 2
+    # Every limit goes through it, and the one site imports the routes.
+    assert code(CADDYFILE).count("import to_api {args[0]} ") == 3
     assert "import brievie_routes" in site_home()
 
 

@@ -149,7 +149,19 @@ for name, server in servers.items():
     assert (server["read_idle_timeout"], server["read_min_rate"]) == (30 * SECOND, 8192), name
     assert "read_timeout" not in server and "write_timeout" not in server, name
 buffers = sorted(proxy.get("request_buffers", 0) for proxy in proxies)
-assert buffers == [0, 65536], buffers
+assert buffers == [0, 65537, 65537], buffers
+limits = []
+def bodies(node):
+    if isinstance(node, dict):
+        if node.get("handler") == "request_body":
+            limits.append(node["max_size"])
+        for value in node.values():
+            bodies(value)
+    elif isinstance(node, list):
+        for value in node:
+            bodies(value)
+bodies(config)
+assert len(limits) == 3 and min(limits) == 65536, limits
 # The web app's files: by Caddy itself, only on the routes where the web is open.
 files = []
 def served(node):
@@ -271,7 +283,27 @@ for client in readers:
 print(f"Slow readers of {largest} ({sizes[largest]} bytes): a normal request is answered at once.")
 
 UPLOAD = "/api/v1/workspaces/00000000-0000-0000-0000-000000000000/documents"
-LOGIN = post("/api/v1/auth/login", "application/json", 2_000_000) + "{"
+# More than a general request may have, declared at once: refused at once, not passed on and
+# waited for (a body that filled Caddy's buffer and then stopped held a request of the api).
+for _ in range(16):
+    client = opened(post("/api/v1/auth/login", "application/json", 2_000_000) + "{" * 70_000)
+    client.settimeout(5)
+    refused = b""
+    try:
+        while b"payload_too_large" not in refused:
+            piece = client.recv(4096)
+            if not piece:
+                break
+            refused += piece
+    except TimeoutError:
+        raise SystemExit("A body that is too large and stops got no answer.") from None
+    assert refused.startswith(b"HTTP/1.1 413 "), refused[:40]
+    assert b"payload_too_large" in refused, refused[-200:]
+    client.close()
+print("Too large and then silent: 413 at once.")
+
+# Within the limit, so Caddy waits for the rest.
+LOGIN = post("/api/v1/auth/login", "application/json", 60_000) + "{"
 KINDS = {
     "header": f"POST /api/v1/auth/login HTTP/1.1\r\nHost: {HOST}\r\nX-Slow: ",
     "body": LOGIN,
@@ -314,7 +346,7 @@ print("Slow connections: Caddy ends a stalled header and a stalled or trickling 
 if not os.environ["SLOW_JAR"]:
     raise SystemExit(0)
 # A slow phone: 16 KiB a second for 75 s, past the first minute. No real page, so the api
-# refuses it (and keeps nothing), but only after it had the whole body.
+# refuses it (422, and keeps nothing), but only after it had the whole body.
 cookies = {}
 for line in open(os.environ["SLOW_JAR"]):
     fields = line.rstrip("\n").split("\t")
@@ -336,10 +368,17 @@ phone.sendall(start)
 for _ in range(SECONDS):
     phone.sendall(b"x" * CHUNK)
     time.sleep(1)
-phone.sendall(finish)
+phone.settimeout(0.5)
+try:
+    early = phone.recv(4096)
+except TimeoutError:
+    pass
+else:
+    raise SystemExit(f"The slow upload was answered before its end: {early[:40]!r}")
 phone.settimeout(30)
+phone.sendall(finish)
 status = phone.recv(4096).split(b"\r\n", 1)[0].decode()
-assert status.split()[1] in ("400", "413", "415", "422"), status
+assert status.split()[1] == "422", status
 print(f"A slow upload of {SECONDS} s by a member is not cut: {status}")
 PY
 }

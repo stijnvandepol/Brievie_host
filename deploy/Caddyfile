@@ -126,6 +126,7 @@
 	@webFiles {
 		method GET HEAD
 		path /assets/*
+		not path */
 		vars brievie_route {$BRIEVIE_WEB_ROUTES:private}
 		file {
 			root /app/webdist
@@ -143,16 +144,30 @@
 	handle /static/* {
 		respond 404
 	}
-	handle {
+	# The one JSON request that can be larger than the limit below: a review with twenty tasks
+	# and their quotes. What does not fit the buffer reaches the api unfinished, so only a route
+	# whose auth runs before the body is read may stand here (tests/test_common_unread_body.py).
+	@confirm {
+		method POST
+		path_regexp ^/api/v1/workspaces/[^/]+/documents/[^/]+/confirm$
+	}
+	handle @confirm {
 		# Same limit as Django's DATA_UPLOAD_MAX_MEMORY_SIZE (BRIEVIE_MAX_BODY_BYTES).
 		request_body {
 			max_size {$BRIEVIE_MAX_BODY_BYTES}
 		}
-		# The first 64 KiB before the api hears of it: an ordinary request is then complete, so
-		# a slow one holds nothing. Not more: this is memory for anyone who asks, times 250
-		# streams in one HTTP/2 connection (Caddy has no option to lower that number). A larger
-		# body passes on as it comes, under the idle time and the lowest rate above.
-		import to_api {args[0]} 65536
+		import to_api {args[0]} 65537
+	}
+	handle {
+		# Every other request fits (tests/test_deploy_caddyfile.py counts them).
+		request_body {
+			max_size 65536
+		}
+		# The whole body before the api hears of it, so a slow one holds nothing. One byte more
+		# than the limit: a full buffer is passed on without waiting for the rest. Not more:
+		# this is memory for anyone who asks, times 250 streams in one HTTP/2 connection
+		# (Caddy has no option to lower that number).
+		import to_api {args[0]} 65537
 	}
 
 	# Errors Caddy produces itself, in the API's error shape.

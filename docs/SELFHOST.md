@@ -2200,7 +2200,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_PUBLIC_WEB` | web interface and web sign-in on the public address (sign-in there needs two-step verification) | `false` | | | `false` | `false` |
 | `BRIEVIE_TRUST_DOCKER_GATEWAY` | count Docker's own gateway address as home (Docker Desktop, rootless Docker); only when no port is forwarded from the internet | `false` | `true` | | | |
 | `BRIEVIE_HSTS_SECONDS` | HSTS for the home and VPN names; keep 0 with the private CA | `0` | | | | |
-| `BRIEVIE_MAX_BODY_BYTES` | largest request body | `2621440` | | | | |
+| `BRIEVIE_MAX_BODY_BYTES` | largest request body when a letter is checked (`confirmDocument`); every other request that is no upload is at most 64 KiB | `2621440` | | | | |
 | `BRIEVIE_MAX_UPLOAD_BYTES` | largest scan upload; at most 100 MB behind Cloudflare | `33554432` | | | | |
 | `BRIEVIE_MASTER_KEY` | encrypts documents; keep a copy | made | | | | |
 | `BRIEVIE_BACKUP_DB_PASSWORD`, `DATABASE_BACKUP_URL` | development only: read-only back-up role of the `make dev` database | made | | | | |
