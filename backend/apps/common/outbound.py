@@ -78,6 +78,7 @@ PRIVATE_NETWORKS: Final = tuple(
     ipaddress.ip_network(net)
     for net in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7")
 )
+CGNAT: Final = ipaddress.ip_network("100.64.0.0/10")
 # Never, whatever Python's flags say: "this network", and the IPv6 forms that tunnel to an
 # IPv4 address the judge cannot see (6to4, Teredo).
 ALWAYS_REFUSED: Final = tuple(
@@ -285,15 +286,29 @@ def judge_address(
 
 
 def _on_own_network(address: Address) -> bool:
-    """Loopback, a private range or CGNAT (`PRIVATE_NETWORKS`). Not link-local (a cloud's
-    metadata service), and no IPv6 form that leads to an IPv4 address elsewhere (6to4,
-    Teredo, NAT64)."""
+    """Loopback or a private range. Not link-local (a cloud's metadata service), and no IPv6
+    form that leads to an IPv4 address elsewhere (6to4, Teredo, NAT64). Not CGNAT either,
+    unlike for an integration: that is Tailscale's range, but also the network of an internet
+    provider (an open product choice, DECISIONS 2026-12-29)."""
     if address.version == 6 and address in NAT64:
         return False
     if any(address in net for net in ALWAYS_REFUSED if net.version == address.version):
         return False
     plain = _plain(address)
-    return plain.is_loopback or _is_private(plain)
+    return plain.is_loopback or (_is_private(plain) and plain not in CGNAT)
+
+
+def may_be_on_own_network(host: str) -> bool:
+    """Whether `host` (a name, or an address without brackets) may be saved as the place of a
+    service on the own network. An address is judged by the rule of the connection itself
+    (`judge_own_network`), a number that a resolver reads as an address is refused, and any
+    name is accepted: where it leads is judged at every request, before anything is sent."""
+    if not host or "%" in host:
+        return False
+    try:
+        return _on_own_network(ipaddress.ip_address(host))
+    except ValueError:
+        return not _numeric_host(host)
 
 
 def judge_own_network(url: str, resolved: Sequence[str]) -> Verdict:

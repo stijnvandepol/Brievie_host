@@ -22,7 +22,7 @@ from django.utils.translation import gettext_lazy as _
 from apps.accounts.models import User
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
-from apps.common import crypto
+from apps.common import crypto, outbound
 from apps.pipeline.choices import AI_TASKS, CONFIRM_TASKS
 from apps.pipeline.errors import PermanentError
 from apps.pipeline.masking import Category, MaskPolicy
@@ -1909,34 +1909,10 @@ def is_cloud_model(model: str) -> bool:
 
 
 def is_on_own_network(url: str) -> bool:
-    """Whether `url` names a host that cannot be on the public internet.
-
-    A Compose service name (no dot), `localhost`, a `.local` name, or a literal
-    loopback or private address. Other names are refused: they could resolve
-    anywhere. Where an accepted name really leads is judged at every request
-    (`apps.pipeline.own_network`).
-    """
+    """Whether `url` may be the address of an AI on the own network: a loopback or private
+    address, by the same rule as the connection (`outbound.may_be_on_own_network`), or a name.
+    Where a name really leads is judged at every request (`apps.pipeline.own_network`)."""
     parts = urlsplit(url)
-    host = parts.hostname
-    if parts.scheme not in ("http", "https") or not host:
+    if parts.scheme not in ("http", "https"):
         return False
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        # Python only knows dotted IPv4, but the resolver httpx uses also reads
-        # `http://134744072` (8.8.8.8) or `http://0x7f000001` as an address. Such a
-        # host has no dot, so it would pass as a Compose service name and send the
-        # letters to any public address. Numeric hosts are therefore never names.
-        # (Other short forms such as `127.1` contain a dot and are refused below.)
-        if _NUMERIC_HOST.fullmatch(host):
-            return False
-        return "." not in host or host == "localhost" or host.endswith(".local")
-    if isinstance(address, ipaddress.IPv6Address):
-        # Addresses that carry a public IPv4 address inside count as private to Python.
-        if address.sixtofour is not None or address.teredo is not None:
-            return False
-        address = address.ipv4_mapped or address
-    # Link-local is where a cloud keeps its metadata service, never an AI service.
-    if address.is_link_local:
-        return False
-    return address.is_loopback or address.is_private
+    return outbound.may_be_on_own_network(parts.hostname or "")

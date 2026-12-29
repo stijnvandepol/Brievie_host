@@ -2340,6 +2340,10 @@ msgstr "The sender"
 msgid "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent."
 msgstr "The AI runs on your own network. Nothing goes to the internet: that AI reads the text without codes, except for a BSN that Brievie recognizes."
 
+#: src/routes/document.tsx
+msgid "De AI heeft deze brief niet gelezen: het adres van de AI ligt niet op je eigen netwerk. Er is niets verstuurd. Een beheerder kan bij AI en privacy het IP-adres van de AI invullen, zoals 192.168.1.20."
+msgstr "The AI did not read this letter: the address of the AI is not on your own network. Nothing was sent. An administrator can enter the IP address of the AI under AI and privacy, such as 192.168.1.20."
+
 #: src/components/ai-exceptions.tsx
 msgid "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je doorgaat."
 msgstr "The AI has been set up differently in the meantime. Read again what happens when you continue."
@@ -5649,6 +5653,10 @@ msgstr "Not sent: the last check found personal data"
 #: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: deze brief mag niet naar de AI"
 msgstr "Not sent: this letter may not go to the AI"
+
+#: src/components/ai-send-log.tsx
+msgid "Niet verstuurd: het adres van de AI ligt niet op je eigen netwerk. Vul bij Waar het IP-adres van je AI in, zoals 192.168.1.20."
+msgstr "Not sent: the address of the AI is not on your own network. Under Where, enter the IP address of your AI, such as 192.168.1.20."
 
 #: src/components/ai-send-log.tsx
 msgid "Niet verstuurd: keuze van de werkruimte"

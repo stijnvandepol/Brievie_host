@@ -37,6 +37,8 @@ export function outcomeLabel(outcome: string, host = ""): string {
       return t`Niet verstuurd: keuze van de werkruimte`;
     case "blocked_by_guard":
       return t`Niet verstuurd: de laatste controle vond persoonsgegevens`;
+    case "address_refused":
+      return t`Niet verstuurd: het adres van de AI ligt niet op je eigen netwerk. Vul bij Waar het IP-adres van je AI in, zoals 192.168.1.20.`;
     default:
       return outcome;
   }

@@ -248,9 +248,12 @@ def test_external_needs_https_and_a_key(ws_a: Workspace) -> None:
     "url",
     ["http://ollama:11434/v1", "http://192.168.1.20:11434/v1", "http://localhost:11434/v1",
      "http://127.0.0.1:11434/v1", "https://nas.local/v1", "http://[::1]:11434/v1",
-     "http://10.0.0.5/v1"],
+     "http://10.0.0.5/v1", "http://nas.lan:11434/v1", "http://host.docker.internal:11434/v1",
+     "https://ai.thuis.example.com/v1"],
 )  # fmt: skip
 def test_local_accepts_addresses_on_the_own_network(ws_a: Workspace, url: str) -> None:
+    # A name says nothing about where it leads: that is judged at every request, before
+    # anything is sent (`test_local_goes_through_the_pinned_client_only`).
     with workspace_context(ws_a.id, actor=SYSTEM):
         settings_service.configure(
             workspace_id=ws_a.id, mode="local", base_url=url, model="qwen", api_key=None
@@ -264,8 +267,9 @@ def test_local_accepts_addresses_on_the_own_network(ws_a: Workspace, url: str) -
 
 @pytest.mark.parametrize(
     "url",
-    ["https://api.mistral.ai/v1", "http://8.8.8.8/v1", "http://example.com/v1", "",
-     "ftp://ollama/v1", "http://[2a00:1450:4001::200e]/v1"],
+    ["http://8.8.8.8/v1", "", "ftp://ollama/v1", "http://[2a00:1450:4001::200e]/v1",
+     "http://0.0.0.0:11434/v1", "http://[::]:11434/v1", "http://198.18.0.1/v1",
+     "http://100.101.102.103:11434/v1"],
 )  # fmt: skip
 def test_local_refuses_addresses_outside_the_own_network(ws_a: Workspace, url: str) -> None:
     # Spec acceptance: no document content leaves the server with AI `local`.
@@ -306,7 +310,7 @@ def test_a_model_on_the_own_network_is_no_cloud_model(model: str) -> None:
 def test_local_is_checked_again_before_use(ws_a: Workspace) -> None:
     with workspace_context(ws_a.id, actor=SYSTEM):
         AISettings.objects.create(
-            workspace=ws_a, mode="local", base_url="https://api.mistral.ai/v1", model="m"
+            workspace=ws_a, mode="local", base_url="http://8.8.8.8/v1", model="m"
         )
         with pytest.raises(PermanentError) as excinfo:
             settings_service.provider_for(ws_a.id)

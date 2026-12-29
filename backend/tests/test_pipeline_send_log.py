@@ -189,9 +189,9 @@ def test_each_try_says_what_went_readable_in_it(ws_a: Workspace) -> None:
 
 
 @pytest.mark.usefixtures("without_preset_rules")
-def test_a_refused_address_leaves_no_row_as_nothing_left(ws_a: Workspace) -> None:
+def test_a_refused_address_is_told_as_a_letter_that_was_not_sent(ws_a: Workspace) -> None:
     """`failed` says that text may have left; a local service whose name leads off the own
-    network was never connected to."""
+    network was never connected to. The row tells the administrator why, on the AI page."""
     own_network(ws_a)
     provider = FakeProvider(AddressRefusedError())
     provider.name = "local"
@@ -200,7 +200,9 @@ def test_a_refused_address_leaves_no_row_as_nothing_left(ws_a: Workspace) -> Non
     with pytest.raises(PermanentError, match="ai_address_refused"):
         run(ws_a, document, provider)
 
-    assert shared_of_the_rows(ws_a) == []
+    assert shared_of_the_rows(ws_a) == [("address_refused", [])]
+    row = row_of(ws_a, document.id)
+    assert (row.host, row.masked_counts) == ("local", {})
 
 
 @pytest.mark.parametrize("shared", [["numbers", "Zorg"], ["Jan de Vries"], "numbers"])
