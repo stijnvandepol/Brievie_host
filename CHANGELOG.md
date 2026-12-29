@@ -99,6 +99,19 @@ de AI op pauze.
   zonder taak met een datum, als er een datum in staat die nog komt. Er blijven dus meer brieven
   staan om te controleren. Bij een taak zonder datum zie je ook vaker "Datum nodig". Brieven die al
   bevestigd zijn, veranderen niet. Gebruik je dit? Kijk dan brieven met "Automatisch door AI" nog eens na.
+- **Geen afzender of naam meer in de titel van het tabblad.** Een browser bewaart die titel in de
+  geschiedenis, ook nadat je bent uitgelogd. Bij een brief staat er nu "Brief", bij een eigen document
+  "Document" en bij een persoon "Persoon". Op de pagina zelf zie je de afzender of naam nog wel. Titels
+  die al in je geschiedenis staan, blijven daar tot je die wist.
+
+### Beveiliging
+
+- **Je bestanden gaan niet meer mee onder de naam van iemand anders.** Voegde je veel bestanden
+  tegelijk toe en logde iemand anders intussen in dezelfde browser in? Dan werden de bestanden die nog
+  wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.2 en eerder. Nu kijkt Brievie
+  voor elk bestand wie er is ingelogd, en stopt als jij dat niet meer bent. Stopte het uploaden
+  omdat je sessie eindigde? Dan zie je hoeveel bestanden je opnieuw moet kiezen, ook als je daarna in
+  hetzelfde tabblad opnieuw inlogt. Iemand anders ziet dat niet.
 
 ## [0.10.2] - 2026-12-27
 
