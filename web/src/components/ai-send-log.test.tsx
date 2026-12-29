@@ -79,6 +79,10 @@ describe("the words of the send log", () => {
     expect(outcomeLabel("blocked_by_guard")).toBe(
       "Niet verstuurd: de laatste controle vond persoonsgegevens",
     );
+    // What to do is in the line itself: every new letter fails until it is done.
+    expect(outcomeLabel("address_refused", "local")).toBe(
+      "Niet verstuurd: het adres van de AI ligt niet op je eigen netwerk. Vul bij Waar het IP-adres van je AI in, zoals 192.168.1.20.",
+    );
     expect(outcomeLabel("failed")).toBe(
       "Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.",
     );
@@ -198,6 +202,12 @@ describe("4. Wat is er verstuurd?", () => {
     expect(
       screen.getByText(/^Elke keer dat Brievie een brief naar een AI stuurde of hem juist tegen/),
     ).toHaveTextContent("Probeert Brievie het opnieuw, dan staat dezelfde brief er vaker.");
+    // The log can also look empty because the server left rows out.
+    expect(
+      screen.getByText(
+        "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef.",
+      ),
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Meer laden" })).not.toBeInTheDocument();
   });
 
@@ -229,7 +239,7 @@ describe("4. Wat is er verstuurd?", () => {
     expect(await within(block).findByText("Niet verstuurd: keuze van de werkruimte")).toBeVisible();
     expect(
       within(block).getByText(
-        "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef.",
+        "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef.",
       ),
     ).toBeVisible();
   });

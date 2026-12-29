@@ -279,6 +279,8 @@ class AIRequestLog(WorkspaceModel):
         EXCLUDED_CHOICE = "excluded_choice"
         # Kept from the service: the last check found something that may not leave.
         BLOCKED_BY_GUARD = "blocked_by_guard"
+        # Not sent: the address of the AI on the own network leads off it.
+        ADDRESS_REFUSED = "address_refused"
         # The request was made but gave no usable answer: text may have left.
         FAILED = "failed"
 

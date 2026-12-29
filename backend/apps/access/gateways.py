@@ -31,9 +31,14 @@ EVERY_ADDRESS = ("0.0.0.0/0", "::/0")
 _TRUE = ("true", "on", "ok", "y", "yes", "1")
 
 
+def is_true(value: str) -> bool:
+    """Whether the text of a switch says on, as settings.py reads it."""
+    return value.strip().lower() in _TRUE
+
+
 def is_trusted(value: str) -> bool:
     """Whether the text of `BRIEVIE_TRUST_DOCKER_GATEWAY` says the gateway counts as home."""
-    return value.strip().lower() in _TRUE
+    return is_true(value)
 
 
 def _ipv4(hexadecimal: str) -> ipaddress.IPv4Address:

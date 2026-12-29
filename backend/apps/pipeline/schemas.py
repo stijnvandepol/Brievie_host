@@ -187,7 +187,8 @@ class AiRequestLogEntryOut(Schema):
     preset: str
     # `sent`, `failed` (the request was made but gave no usable answer: text may have
     # left), or why the letter was kept from the service: `excluded_private`,
-    # `excluded_flag`, `excluded_label`, `excluded_choice`, `blocked_by_guard`.
+    # `excluded_flag`, `excluded_label`, `excluded_choice`, `blocked_by_guard`,
+    # `address_refused` (the address of the AI on the own network leads off it).
     outcome: str
     # Per category the preset masks, how many values were masked in what was sent, and
     # `bsn`; for `blocked_by_guard` what the last check found. Empty when the letter was

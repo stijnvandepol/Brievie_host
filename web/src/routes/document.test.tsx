@@ -274,6 +274,40 @@ describe("document", () => {
     expect(screen.getByText("Belastingdienst Utrecht")).toBeInTheDocument();
   });
 
+  it("says why the AI's address was refused and reads the letter again", async () => {
+    const retried: string[] = [];
+    const failed = { ...documentDetail, status: "failed", failure_code: "ai_address_refused" };
+    server.use(
+      http.post(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}/retry`, () => {
+        retried.push(documentSummary.id);
+        return HttpResponse.json({ ...failed, status: "processing", failure_code: "" });
+      }),
+      ...loggedInHandlers(),
+      ...documentHandlers(failed),
+    );
+    const person = userEvent.setup();
+    renderApp(path);
+    expect(
+      await screen.findByText(/het IP-adres van de AI invullen, zoals 192\.168\.1\.20\./),
+    ).toBeVisible();
+    expect(screen.getByText(/Controleer deze brief in de app\./)).toBeVisible();
+    await person.click(screen.getByRole("button", { name: "Opnieuw proberen" }));
+    await waitFor(() => expect(retried).toHaveLength(1));
+    expect(await screen.findByText("Deze brief wordt nog gelezen.")).toBeVisible();
+  });
+
+  it("gives a viewer no button on a letter that failed, and no reason it does not know", async () => {
+    server.use(
+      asRole("viewer"),
+      ...loggedInHandlers(),
+      ...documentHandlers({ ...documentDetail, status: "failed", failure_code: "later_code" }),
+    );
+    renderApp(path);
+    expect(await screen.findByText(/Controleer deze brief in de app\./)).toBeVisible();
+    expect(screen.queryByText(/IP-adres/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Opnieuw proberen" })).not.toBeInTheDocument();
+  });
+
   it("says a document in processing is still being read", async () => {
     server.use(
       ...loggedInHandlers(),

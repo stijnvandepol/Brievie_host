@@ -120,16 +120,19 @@ function Proposals({ proposals }: { proposals: Proposal[] }) {
   );
 }
 
-/** An own document whose text was not read (archive spec S 6.2 point 5): it is in the
- * archive anyway; an editor may have it read again. */
-function FailedTextNotice({
+/** What went wrong with reading the letter or document, with the button to
+ * read it again for an editor. An own document (archive spec S 6.2 point 5) is in the archive
+ * anyway. */
+function FailedNotice({
   workspaceId,
   document,
   canEdit,
+  text,
 }: {
   workspaceId: string;
   document: Document;
   canEdit: boolean;
+  text: string;
 }) {
   const queryClient = useQueryClient();
   const retry = useMutation({
@@ -148,7 +151,7 @@ function FailedTextNotice({
   return (
     <>
       <MessageBar intent="warning">
-        {t`De tekst is niet gelezen. Het document staat wel in het archief.`}{" "}
+        {text}{" "}
         {canEdit ? (
           <Button
             className="button-text"
@@ -164,16 +167,50 @@ function FailedTextNotice({
   );
 }
 
-function StatusNotice({ document }: { document: Document }) {
+/** Why a letter could not be read, where somebody can do something about it. */
+function failedText(code: string): string {
+  const check = t`Controleer deze brief in de app.`;
+  if (code !== "ai_address_refused") return check;
+  const reason = t`De AI heeft deze brief niet gelezen: het adres van de AI ligt niet op je eigen netwerk. Er is niets verstuurd. Een beheerder kan bij AI en privacy het IP-adres van de AI invullen, zoals 192.168.1.20.`;
+  return `${reason} ${check}`;
+}
+
+function StatusNotice({
+  workspaceId,
+  document,
+  canEdit,
+}: {
+  workspaceId: string;
+  document: Document;
+  canEdit: boolean;
+}) {
   if (document.kind === "document") {
-    return document.status === "processing" ? (
-      <MessageBar intent="info">{t`Dit document wordt nog gelezen.`}</MessageBar>
+    if (document.status === "processing") {
+      return <MessageBar intent="info">{t`Dit document wordt nog gelezen.`}</MessageBar>;
+    }
+    return document.status === "done" && document.failure_code ? (
+      <FailedNotice
+        workspaceId={workspaceId}
+        document={document}
+        canEdit={canEdit}
+        text={t`De tekst is niet gelezen. Het document staat wel in het archief.`}
+      />
     ) : null;
   }
   if (document.status === "processing") {
     return <MessageBar intent="info">{t`Deze brief wordt nog gelezen.`}</MessageBar>;
   }
-  if (document.status === "needs_review" || document.status === "failed") {
+  if (document.status === "failed") {
+    return (
+      <FailedNotice
+        workspaceId={workspaceId}
+        document={document}
+        canEdit={canEdit}
+        text={failedText(document.failure_code)}
+      />
+    );
+  }
+  if (document.status === "needs_review") {
     return <MessageBar intent="warning">{t`Controleer deze brief in de app.`}</MessageBar>;
   }
   return null;
@@ -337,10 +374,7 @@ function DocumentView({
         ))}
       </div>
       <div className="document-side">
-        <StatusNotice document={document} />
-        {own && document.status === "done" && document.failure_code ? (
-          <FailedTextNotice workspaceId={workspaceId} document={document} canEdit={canEdit} />
-        ) : null}
+        <StatusNotice workspaceId={workspaceId} document={document} canEdit={canEdit} />
         <PrivateLock
           visibility={document.visibility}
           readerNames={document.reader_names}

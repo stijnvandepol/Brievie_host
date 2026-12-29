@@ -36,6 +36,16 @@
 		# No HTTP/3: no compose file publishes a UDP port, and its Alt-Svc header named the
 		# port inside the container instead of the published one.
 		protocols h1 h2
+		# Slow connections (DECISIONS 2026-12-29). A stalled header (or TLS handshake) ends after
+		# 15 s. A body must keep up 8 KiB/s on average after a first allowance of 30 s: a flat
+		# idle time would start again at every single byte. An upload has a wider allowance
+		# below. No `read_body` and no `write`: a hard limit would cut a large scan on a slow
+		# phone and the download of an export. The rest are Caddy's defaults: a write to the
+		# client may stall for 1 minute, a kept-alive connection waits 5.
+		timeouts {
+			read_header 15s
+			read_body_idle 30s 8192
+		}
 	}
 }
 
@@ -65,9 +75,11 @@
 
 # The one way to the api. {args[0]} is the Host the api gets: the request's own (with its
 # port: a home install on BRIEVIE_HTTPS_PORT=8443 must keep Host equal to the browser's
-# Origin for the CSRF check).
+# Origin for the CSRF check). {args[1]} is how much of a request's body Caddy takes in before
+# the api hears of it: the api answers 8 requests at once and a slow body would hold one.
 (to_api) {
 	reverse_proxy {$BRIEVIE_API_UPSTREAM:api:8000} {
+		request_buffers {args[1]}
 		header_up X-Brievie-Route {vars.brievie_route}
 		header_up X-Brievie-Client-IP {client_ip}
 		header_up X-Brievie-Peer-IP {remote_host}
@@ -97,14 +109,65 @@
 		request_body {
 			max_size {$BRIEVIE_MAX_UPLOAD_BYTES}
 		}
-		import to_api {args[0]}
+		# A phone may be slow: a minute's allowance, then 8 KiB/s on average (a quarter of a
+		# weak 256 kbit/s uplink).
+		timeouts {
+			read_timeout 1m 8192
+		}
+		# Not buffered: up to the upload limit in memory for anyone who asks. The api reads
+		# this body only after it knows who sends it.
+		import to_api {args[0]} 0
 	}
-	handle {
+	# The web app's hashed files, by Caddy itself: Django would hold one of its few requests
+	# for as long as a client takes to read a script. Only where the web interface is open
+	# (BRIEVIE_WEB_ROUTES, which entry derives from BRIEVIE_PUBLIC_WEB: the api's own gate does
+	# not see these requests), and only a file that is there: the 404 for any other comes from
+	# the api, without the header that lets a browser keep it.
+	@webFiles {
+		method GET HEAD
+		path /assets/*
+		not path */
+		vars brievie_route {$BRIEVIE_WEB_ROUTES:private}
+		file {
+			root /app/webdist
+		}
+	}
+	handle @webFiles {
+		# As the api sent them (WhiteNoise, SECURE_CROSS_ORIGIN_OPENER_POLICY).
+		header Cache-Control "max-age=315360000, public, immutable"
+		header Cross-Origin-Opener-Policy "same-origin"
+		file_server {
+			root /app/webdist
+		}
+	}
+	# Django's own static files: large, open to anyone, and used by a developer's docs only.
+	handle /static/* {
+		respond 404
+	}
+	# The one JSON request that can be larger than the limit below: a review with twenty tasks
+	# and their quotes. What does not fit the buffer reaches the api unfinished, so only a route
+	# whose auth runs before the body is read may stand here (tests/test_common_unread_body.py).
+	@confirm {
+		method POST
+		path_regexp ^/api/v1/workspaces/[^/]+/documents/[^/]+/confirm$
+	}
+	handle @confirm {
 		# Same limit as Django's DATA_UPLOAD_MAX_MEMORY_SIZE (BRIEVIE_MAX_BODY_BYTES).
 		request_body {
 			max_size {$BRIEVIE_MAX_BODY_BYTES}
 		}
-		import to_api {args[0]}
+		import to_api {args[0]} 65537
+	}
+	handle {
+		# Every other request fits (tests/test_deploy_caddyfile.py counts them).
+		request_body {
+			max_size 65536
+		}
+		# The whole body before the api hears of it, so a slow one holds nothing. One byte more
+		# than the limit: a full buffer is passed on without waiting for the rest. Not more:
+		# this is memory for anyone who asks, times 250 streams in one HTTP/2 connection
+		# (Caddy has no option to lower that number).
+		import to_api {args[0]} 65537
 	}
 
 	# Errors Caddy produces itself, in the API's error shape.

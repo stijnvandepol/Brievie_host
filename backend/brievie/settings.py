@@ -438,9 +438,9 @@ if BRIEVIE_SETUP_TOKEN_IS_EXAMPLE:
 if BRIEVIE_SETUP_TOKEN and len(BRIEVIE_SETUP_TOKEN) < 16:
     raise ImproperlyConfigured("BRIEVIE_SETUP_TOKEN must be at least 16 characters long.")
 
-# Largest request body. Caddy enforces the same value (request_body max_size), so a
-# too-large body gets 413 from the proxy instead of a connection reset. The document
-# upload endpoint (phase 1b) will need its own, larger limit.
+# Largest request body that is no upload. Caddy enforces the same value for `confirmDocument`
+# and 64 KiB for every other request (request_body max_size), so a too-large body gets 413
+# from the proxy instead of a connection reset.
 BRIEVIE_MAX_BODY_BYTES: int = env.int("BRIEVIE_MAX_BODY_BYTES", default=2621440)
 DATA_UPLOAD_MAX_MEMORY_SIZE: int = BRIEVIE_MAX_BODY_BYTES
 

@@ -843,7 +843,10 @@ changed is in `CHANGELOG.md`, in Dutch. Read it before you update, and the part 
 bijwerkt** first when a version has one: that is where a release asks something of you.
 `/api/v1/health` shows the version that runs (`server_version`). Nothing updates by itself: an
 update only happens when you type it (or when your Docker tool is told to update the stack).
-The server admin's status page names a newer release when there is one. A new PostgreSQL 18
+Brievie never contacts anyone to look for a new version, so it does not tell you either. To hear
+of one, watch the repository on GitHub (**Watch > Custom > Releases**) or follow the feed
+`https://github.com/stijnvandepol/Brievie_host/releases.atom`. Security fixes are under
+**Beveiliging** in the release notes. A new PostgreSQL 18
 minor (a security or bug fix) reaches you only as a new Brievie version, because PostgreSQL is
 in the image; the release notes say "PostgreSQL 18.N: security and bug fixes".
 
@@ -977,6 +980,23 @@ real hardware, an update with a remote destination, and two releases in a row ov
   what it already uploaded). The file says `stop_grace_period: 100s`; keep that line. A stop
   that Docker cuts short is a crash for PostgreSQL: the next start recovers, and no committed
   letter is lost.
+- **Letters fail with `ai_address_refused` in the log.** You use an AI on your own network, and
+  its address leads to the internet (or to nothing at home that Brievie may use). Nothing was
+  sent. The letter and the send log on the page **AI en privacy** say so too. Give the AI service a
+  private address in your DNS, or type its IP address (`http://192.168.1.20:11434/v1`) on that page.
+  A Tailscale address (`100.64.0.0/10`) and a name with only a public IPv6 address are refused too,
+  also when the device stands in your home. Then press **Opnieuw proberen** on each letter.
+- **An upload stops halfway on a very slow connection.** Two limits. Caddy ends an upload that,
+  after its first minute, brings in less than 8 KiB a second on average (64 kbit/s), and any other
+  request body after 30 seconds under the same rate; a header must arrive within 15 seconds. And an
+  upload that takes longer than 15 minutes fails in the database: the largest one (32 MiB) needs about
+  36 KB a second, a smaller one less. Send fewer pages at a time, or use a faster connection.
+- **A limit on the container's memory (advice).** The compose file sets none, so when Brievie uses
+  all memory, the whole machine suffers. On a machine that does more than Brievie, add
+  `mem_limit: 2g` under the service `brievie`. Not less: reading one PDF may take up to 1.5 GB, and
+  the files in `/run` and `/tmp` count too. Above the limit Docker stops a process or the container,
+  and it starts again. **Niet getest** on a NAS. Some Synology kernels do not support the limit;
+  Docker then says so when it starts.
 - **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
   shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 
@@ -1051,7 +1071,7 @@ x-hardening: &hardening
 
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.10.2
+    image: ghcr.io/stijnvandepol/brievie:0.10.3
     ports:
       - "${BRIEVIE_PORT:-8443}:8443"
     environment:
@@ -1833,7 +1853,7 @@ x-hardening: &hardening
 services:
   brievie:
     <<: *hardening
-    image: &image ghcr.io/stijnvandepol/brievie:0.10.2
+    image: &image ghcr.io/stijnvandepol/brievie:0.10.3
     ports: ["8443:8443"]
     environment:
       BRIEVIE_HOSTNAME: "192.168.1.2"
@@ -2191,7 +2211,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_PUBLIC_WEB` | web interface and web sign-in on the public address (sign-in there needs two-step verification) | `false` | | | `false` | `false` |
 | `BRIEVIE_TRUST_DOCKER_GATEWAY` | count Docker's own gateway address as home (Docker Desktop, rootless Docker); only when no port is forwarded from the internet | `false` | `true` | | | |
 | `BRIEVIE_HSTS_SECONDS` | HSTS for the home and VPN names; keep 0 with the private CA | `0` | | | | |
-| `BRIEVIE_MAX_BODY_BYTES` | largest request body | `2621440` | | | | |
+| `BRIEVIE_MAX_BODY_BYTES` | largest request body when a letter is checked (`confirmDocument`); every other request that is no upload is at most 64 KiB | `2621440` | | | | |
 | `BRIEVIE_MAX_UPLOAD_BYTES` | largest scan upload; at most 100 MB behind Cloudflare | `33554432` | | | | |
 | `BRIEVIE_MASTER_KEY` | encrypts documents; keep a copy | made | | | | |
 | `BRIEVIE_BACKUP_DB_PASSWORD`, `DATABASE_BACKUP_URL` | development only: read-only back-up role of the `make dev` database | made | | | | |
@@ -2254,12 +2274,17 @@ and says so). `postgres-patch.yml` has the `guard` job on the pull request (no t
 secret) and, on every push to `main`, a `detect` job that recognises the squash of the App's
 merged pull request; only then the `tag` job runs in the environment `patch-bot`, checks the
 commit again (guard with the parent's code, `main` was the last release, one version
-everywhere, PGDG's newest pin) and the App creates the tag `vX.Y.(Z+1)`. `release.yml` builds,
-scans, pushes and attests as for every release. You get GitHub's release notification.
+everywhere, PGDG's newest pin) and the App creates the tag `vX.Y.(Z+1)`. `release.yml` waits until
+CI passed on that commit, then builds, scans, pushes and attests as for every release. You get GitHub's release notification.
 A hotfix of your own waits for the bot's pull request (or a pin moved by hand) when PGDG
 published a newer minor; "Re-run all jobs" of a half-failed release after PGDG published fails
 at `check` (re-run the failed jobs only); the run by hand of `release.yml` needs PGDG to be
 reachable.
+
+A release, yours or the bot's, comes only from a tested commit: it is on `main` or a `release/...`
+branch, and `ci.yml` passed on a push of exactly that commit. A scheduled run, a run by hand and a
+pull request's run do not count. `release.yml` waits at most 45 minutes for a CI run that still
+goes; after a failed one, re-run CI and then the failed jobs of the release.
 
 This is NOT set up by the repository. Do it once, in this order; until then a newer minor makes
 the scheduled run fail and open an issue (`audit-failed`), which is the reminder.

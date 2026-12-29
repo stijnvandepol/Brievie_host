@@ -214,6 +214,7 @@ the request that creates the workspace and keep that name.
 | Onderwerp (uitzondering) | Subject | What a letter is about, by its words: gezondheid (`health`), schulden (`debt`), politie of justitie (`justice`) in `apps.pipeline.subjects`. Not the line "Betreft" and not a label. |
 | Scanmap (uitzondering) | Scan folder | The exception for every letter from the scan folder: kind `source`, code `watch_folder`. |
 | Keuze van de werkruimte (verzendlogboek) | Choice of the workspace | Outcome `excluded_choice`: an exception kept the letter home. The log never says which one; the letter says the kind (`Document.ai_kept_reason`). |
+| Adres niet op je eigen netwerk (verzendlogboek) | Address not on your own network | Outcome `address_refused`: the address of the local AI leads off the own network, so nothing was sent. The letter failed with `ai_address_refused`. |
 | AI en privacy | AI and privacy | The page (it was called "AI"). Its blocks: "Waar" (Where), "1. Wat doet de AI?" (What does the AI do?), "2. Wat gaat mee?" (What goes along?), "3. Welke brieven niet?" (Which letters do not go?), "4. Wat is er verstuurd?" (What was sent?), "Dit staat altijd aan" (This is always on). |
 | Stand | State | Uit, Streng, Gemaskeerd or Volledig: the top of the page. Off is `mode` `off`, the others are `privacy_preset`. |
 | Aangepast | Customized | "Gemaskeerd, aangepast": something differs from the standard of the stand (`differs` of `getAiChoices`). Derived, never stored. |

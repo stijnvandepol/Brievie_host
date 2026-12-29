@@ -10,12 +10,17 @@ starts HTTPS servers on 127.0.0.1 only, and connects through `pinned_request` to
 the runner's /etc/hosts points at an unroutable decoy (`PIN_DECOY`, set by the job). Nothing
 here is a secret; nothing leaves the runner.
 
+The AI of mode `local` goes through the same client (`apps.pipeline.own_network`): it is
+reached at the given address with its name as Host, and a name that leads off the own network
+gets nothing.
+
 Each check has its negative control: the same server with a certificate for another name
 fails, the system CA bundle does not trust the throwaway CA, and the name itself resolves to
 the decoy (so a connection that resolved the name again would never reach the server).
 """
 
 import datetime
+import http.server
 import ipaddress
 import os
 import socket
@@ -24,19 +29,21 @@ import sys
 import tempfile
 import threading
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend"))
 
 import httpcore
+import httpx
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 
 from apps.common import outbound
+from apps.pipeline.own_network import AddressRefusedError, OwnNetworkTransport
 
 NAME = "pin.brievie.test"
 OTHER = "other.brievie.test"
@@ -223,6 +230,53 @@ def servers(folder: Path, ca_pem: str) -> Iterator[tuple[Server, Server]]:
 CA = make_ca()
 
 
+def own_network(decoy: str) -> None:
+    """The second user of the pinned client: the AI of mode `local`. Plain http to a server
+    of its own on 127.0.0.1, by name, with the resolver given; and the real resolver, whose
+    answer (the decoy) is not on the own network."""
+    seen: list[tuple[str, bytes]] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            body = self.rfile.read(int(self.headers["Content-Length"]))
+            seen.append((self.headers["Host"], body))
+            answer = b'{"choices": [{"message": {"content": "{}"}}]}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(answer)))
+            self.end_headers()
+            self.wfile.write(answer)
+
+        def log_message(self, *args: object) -> None:
+            pass
+
+    server = http.server.HTTPServer((PINNED, 0), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    base = f"http://{NAME}:{server.server_port}/v1"
+
+    def ask(resolver: Callable[[str, int], list[str]]) -> str:
+        transport = OwnNetworkTransport(call_seconds=10, read_seconds=10, resolver=resolver)
+        with httpx.Client(transport=transport) as client:
+            try:
+                return str(client.post(base + "/chat/completions", json={"a": 1}).status_code)
+            except AddressRefusedError as error:
+                return error.code
+
+    try:
+        # [::1] first, where nobody listens: the next judged address is tried.
+        check(ask(lambda host, port: ["::1", PINNED]) == "200", "the local AI is reached by name")
+        host = f"{NAME}:{server.server_port}"
+        check(seen == [(host, b'{"a":1}')], f"it saw the name as Host and the body ({len(seen)})")
+        if decoy:
+            check(
+                ask(outbound.resolve) == "ai_address_refused",
+                "a local AI whose name leads off the own network is refused",
+            )
+            check(len(seen) == 1, "and got nothing")
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
 def main() -> int:
     ca_pem = CA[1].public_bytes(serialization.Encoding.PEM).decode()
     decoy = os.environ.get("PIN_DECOY", "")
@@ -307,6 +361,8 @@ def main() -> int:
         answer = outbound.call("GET", loop, ca_pem=ca_pem)
         check(answer.code == outbound.REFUSED_ADDRESS, f"loopback is refused: {answer.code}")
         check(len(right.seen) == seen, "no connection was made to loopback")
+
+        own_network(decoy)
     if problems:
         print(f"outbound-pin: {len(problems)} check(s) failed", file=sys.stderr)
         return 1

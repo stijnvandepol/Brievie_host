@@ -23,7 +23,8 @@ a fix is released. There is no bug bounty.
 Fixes go into the latest release (until the first release: the `main` branch). Older
 versions get no separate fixes: update to the latest one by changing the version in your compose file (docs/SELFHOST.md, section 24).
 Releases are git tags `vX.Y.Z`, listed in `CHANGELOG.md`; a release that fixes a
-vulnerability says so under **Beveiliging**.
+vulnerability says so under **Beveiliging**. Brievie does not look for new versions itself: watch
+the repository's releases on GitHub (**Watch > Custom > Releases**).
 
 ## Scope
 

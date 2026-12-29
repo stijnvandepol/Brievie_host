@@ -15,6 +15,11 @@
 #                                as none (and only because of that step), a password sign-in gets
 #                                the outside sentence, and a forwarded address from an untrusted
 #                                peer changes nothing)
+#   routes-check.sh slow [JAR]   slow readers of the web's largest script, slow headers and slow
+#                                bodies (twice as many as the api answers at once) leave the api
+#                                free, and Caddy ends the last two; Caddy serves the web's files
+#                                with the api's headers; with a signed-in member's JAR: a slow
+#                                upload that keeps up is not cut
 #   routes-check.sh oldenv       Caddy with only the 0.5.0 variable: the public name is still public
 #   routes-check.sh isolation    a request that reaches the api without Caddy counts as public
 #   routes-check.sh isolation-two
@@ -137,6 +142,39 @@ for proxy in proxies:
     for header in ("X-Brievie-Route", "X-Brievie-Client-IP", "X-Brievie-Peer-IP", "Host"):
         assert header.lower() in up, (header, up)
     assert up["x-brievie-client-ip"] == ["{http.vars.client_ip}"], up
+# Slow connections (audit 28-12, B1): what Caddy itself made of the timeouts and the buffer.
+SECOND = 10**9
+for name, server in servers.items():
+    assert server["read_header_timeout"] == 15 * SECOND, (name, server)
+    assert (server["read_idle_timeout"], server["read_min_rate"]) == (30 * SECOND, 8192), name
+    assert "read_timeout" not in server and "write_timeout" not in server, name
+buffers = sorted(proxy.get("request_buffers", 0) for proxy in proxies)
+assert buffers == [0, 65537, 65537], buffers
+limits = []
+def bodies(node):
+    if isinstance(node, dict):
+        if node.get("handler") == "request_body":
+            limits.append(node["max_size"])
+        for value in node.values():
+            bodies(value)
+    elif isinstance(node, list):
+        for value in node:
+            bodies(value)
+bodies(config)
+assert len(limits) == 3 and min(limits) == 65536, limits
+# The web app's files: by Caddy itself, only on the routes where the web is open.
+files = []
+def served(node):
+    if isinstance(node, dict):
+        if any(isinstance(h, dict) and h.get("handler") == "file_server" for h in node.get("handle") or []):
+            files.append(node)
+        for value in node.values():
+            served(value)
+    elif isinstance(node, list):
+        for value in node:
+            served(value)
+served(config)
+assert len(files) == 1, files
 print(f"Caddy: {len(proxies)} proxies set the edge headers; one listener; no CF-Connecting-IP.")
 # Security audit, finding 1: the private route only from the home and VPN ranges, as Caddy
 # itself adapted the matcher (not a trusted proxy, and the source in the list).
@@ -169,6 +207,179 @@ for match in private:
         assert match[0]["host"], match
 print("Caddy: the private route only from", " ".join(HOME), "(", " ".join(VPN),
       "for the VPN name ) and never a trusted proxy.")
+PY
+}
+
+# Audit 28-12, B1: the api answers 8 requests at once (2 x 4 threads). Sixteen clients of each
+# kind stall in the header, in a sign-in's body and in an upload's body, or let a body trickle
+# in; sixteen more ask for the web app's largest script many times over and read nothing. A
+# normal request must still be answered at once, and Caddy must end the stalled ones by itself.
+# With JAR: an upload that is slow but fast enough, by a signed-in member, is not cut.
+check_slow() {
+	WEB_PORT="$WEB_PORT" SLOW_JAR="${1:-}" python3 - <<'PY'
+import http.client, json, os, re, socket, ssl, time, urllib.request
+PORT = int(os.environ["WEB_PORT"])
+HOST = "localhost" if PORT == 443 else f"localhost:{PORT}"
+context = ssl.create_default_context()
+context.check_hostname = False
+context.verify_mode = ssl.CERT_NONE
+
+def opened(data: str, receive_buffer: int = 0) -> ssl.SSLSocket:
+    raw = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    if receive_buffer:
+        raw.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, receive_buffer)
+    raw.settimeout(20)
+    raw.connect(("127.0.0.1", PORT))
+    client = context.wrap_socket(raw, server_hostname="localhost")
+    client.sendall(data.encode())
+    return client
+
+def post(path: str, kind: str, length: int) -> str:
+    return (f"POST {path} HTTP/1.1\r\nHost: {HOST}\r\nOrigin: https://{HOST}\r\n"
+            f"Content-Type: {kind}\r\nContent-Length: {length}\r\n\r\n")
+
+def get(path: str, method: str = "GET") -> http.client.HTTPResponse:
+    request = urllib.request.Request(f"https://{HOST}{path}", method=method)
+    return urllib.request.urlopen(request, timeout=10, context=context)
+
+def answers_at_once(behind: str) -> None:
+    for _ in range(5):
+        started = time.monotonic()
+        with get("/api/v1/health") as answer:
+            assert answer.status == 200, answer.status
+        took = time.monotonic() - started
+        assert took < 5, f"a normal request waited {took:.1f} s behind {behind}"
+
+# The web app's files, from Caddy: with the headers the api used to give them.
+with get("/") as answer:
+    names = sorted(set(re.findall(r'"(/assets/[^"]+)"', answer.read().decode())))
+sizes = {}
+for name in names:
+    with get(name, "HEAD") as answer:
+        sizes[name] = int(answer.headers["Content-Length"])
+        assert answer.headers["Cache-Control"] == "max-age=315360000, public, immutable", name
+        assert answer.headers["Cross-Origin-Opener-Policy"] == "same-origin", name
+        assert "default-src 'self'" in answer.headers["Content-Security-Policy"], name
+        assert answer.headers["X-Content-Type-Options"] == "nosniff", name
+        kind = "javascript" if name.endswith(".js") else "css"
+        assert kind in answer.headers["Content-Type"], (name, answer.headers["Content-Type"])
+largest = max(sizes, key=lambda name: sizes[name])
+for missing in ("/assets/missing-1a2b3c4d.js", "/static/x.js"):
+    try:
+        get(missing).close()
+        raise SystemExit(f"{missing} was answered.")
+    except urllib.error.HTTPError as error:
+        assert error.code == 404, (missing, error.code)
+        assert "immutable" not in (error.headers["Cache-Control"] or ""), missing
+
+# Asked for so often that no buffer on the way takes it all in: at least 32 MB each.
+times = 32_000_000 // sizes[largest] + 1
+script = f"GET {largest} HTTP/1.1\r\nHost: {HOST}\r\n\r\n" * min(times, 400)
+readers = [opened(script, receive_buffer=4096) for _ in range(16)]
+time.sleep(2)
+answers_at_once("slow readers of a script")
+for client in readers:
+    client.close()
+print(f"Slow readers of {largest} ({sizes[largest]} bytes): a normal request is answered at once.")
+
+UPLOAD = "/api/v1/workspaces/00000000-0000-0000-0000-000000000000/documents"
+# More than a general request may have, declared at once: refused at once, not passed on and
+# waited for (a body that filled Caddy's buffer and then stopped held a request of the api).
+for _ in range(16):
+    client = opened(post("/api/v1/auth/login", "application/json", 2_000_000) + "{" * 70_000)
+    client.settimeout(5)
+    refused = b""
+    try:
+        while b"payload_too_large" not in refused:
+            piece = client.recv(4096)
+            if not piece:
+                break
+            refused += piece
+    except TimeoutError:
+        raise SystemExit("A body that is too large and stops got no answer.") from None
+    assert refused.startswith(b"HTTP/1.1 413 "), refused[:40]
+    assert b"payload_too_large" in refused, refused[-200:]
+    client.close()
+print("Too large and then silent: 413 at once.")
+
+# Within the limit, so Caddy waits for the rest.
+LOGIN = post("/api/v1/auth/login", "application/json", 60_000) + "{"
+KINDS = {
+    "header": f"POST /api/v1/auth/login HTTP/1.1\r\nHost: {HOST}\r\nX-Slow: ",
+    "body": LOGIN,
+    "trickling body": LOGIN,
+    "upload": post(UPLOAD, "multipart/form-data; boundary=x", 2_000_000) + "--x",
+}
+slow = {opened(data): kind for kind, data in KINDS.items() for _ in range(16)}
+time.sleep(2)
+answers_at_once("slow requests")
+print("Slow connections: a normal request is answered at once.")
+
+# 15 s for a header, 30 s for a body, a few more for one that brings 1,000 bytes a second (the
+# lowest rate is 8,192): with some room, all have an answer or are closed. An upload from
+# nobody was refused before its body was read.
+end = time.monotonic() + 60
+while slow and time.monotonic() < end:
+    for client, kind in list(slow.items()):
+        client.settimeout(0.01)
+        try:
+            client.recv(4096)
+        except TimeoutError:
+            # Nothing yet. (Only a TLS session ticket ends here too.)
+            if kind != "trickling body":
+                continue
+            client.settimeout(5)
+            try:
+                client.sendall(b" " * 1000)
+                continue
+            except OSError:
+                pass
+        except OSError:
+            pass
+        client.close()
+        del slow[client]
+    time.sleep(1)
+if slow:
+    raise SystemExit(f"Caddy left open: {sorted(set(slow.values()))}")
+print("Slow connections: Caddy ends a stalled header and a stalled or trickling body.")
+
+if not os.environ["SLOW_JAR"]:
+    raise SystemExit(0)
+# A slow phone: 16 KiB a second for 75 s, past the first minute. No real page, so the api
+# refuses it (422, and keeps nothing), but only after it had the whole body.
+cookies = {}
+for line in open(os.environ["SLOW_JAR"]):
+    fields = line.rstrip("\n").split("\t")
+    if len(fields) == 7:
+        cookies[fields[5]] = fields[6]
+sent = "; ".join(f"{name}={value}" for name, value in cookies.items())
+listed = urllib.request.Request(f"https://{HOST}/api/v1/workspaces", headers={"Cookie": sent})
+with urllib.request.urlopen(listed, timeout=10, context=context) as answer:
+    workspace = json.load(answer)[0]["id"]
+start = b'--x\r\nContent-Disposition: form-data; name="metadata"\r\n\r\n'
+finish = b"\r\n--x--\r\n"
+CHUNK, SECONDS = 16_384, 75
+length = len(start) + CHUNK * SECONDS + len(finish)
+phone = opened(
+    post(f"/api/v1/workspaces/{workspace}/documents", "multipart/form-data; boundary=x", length)
+    .replace("\r\n\r\n", f"\r\nCookie: {sent}\r\nX-CSRFToken: {cookies['csrftoken']}\r\n\r\n")
+)
+phone.sendall(start)
+for _ in range(SECONDS):
+    phone.sendall(b"x" * CHUNK)
+    time.sleep(1)
+phone.settimeout(0.5)
+try:
+    early = phone.recv(4096)
+except TimeoutError:
+    pass
+else:
+    raise SystemExit(f"The slow upload was answered before its end: {early[:40]!r}")
+phone.settimeout(30)
+phone.sendall(finish)
+status = phone.recv(4096).split(b"\r\n", 1)[0].decode()
+assert status.split()[1] == "422", status
+print(f"A slow upload of {SECONDS} s by a member is not cut: {status}")
 PY
 }
 
@@ -630,8 +841,9 @@ isolation-one) FORM=one check_isolation_two ;;
 oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
+slow) check_slow "${2:-}" ;;
 *)
-	echo "usage: routes-check.sh caddy|gateway public|home|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|gateway public|home|listeners|isolation|isolation-two|isolation-one|oldenv|slow [JAR]|session JAR" >&2
 	exit 2
 	;;
 esac

@@ -5,12 +5,15 @@ copies of the release files in tmp_path and read the workflow as text: what trig
 which job may write what, and that a run by hand publishes nothing.
 """
 
+import importlib.util
 import json
 import re
 import shutil
 import subprocess
 import sys
+from collections.abc import Sequence
 from pathlib import Path
+from types import ModuleType
 
 import pytest
 
@@ -270,6 +273,169 @@ def test_what_the_check_accepts_an_updater_reads(release: Path) -> None:
     assert str(parse_release(text).version) == version()
 
 
+# --- only a tested commit -----------------------------------------------------------------
+
+SHA = "a" * 40
+OTHER = "b" * 40
+
+
+def _tested() -> ModuleType:
+    path = ROOT / ".github" / "scripts" / "release-tested.py"
+    spec = importlib.util.spec_from_file_location("release_tested_under_test", path)
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+TESTED = _tested()
+
+
+def _run(
+    status: str = "completed",
+    conclusion: str | None = "success",
+    *,
+    event: str = "push",
+    sha: str = SHA,
+) -> dict[str, object]:
+    return {"head_sha": sha, "event": event, "status": status, "conclusion": conclusion}
+
+
+@pytest.mark.parametrize(
+    ("runs", "expected"),
+    [
+        ([], "missing"),
+        ([_run()], "passed"),
+        ([_run(sha=OTHER)], "missing"),
+        # Green without having judged the code: a scheduled run, one by hand, and a pull
+        # request's (which tests the merge with its base).
+        ([_run(event="schedule")], "missing"),
+        ([_run(event="workflow_dispatch")], "missing"),
+        ([_run(event="pull_request")], "missing"),
+        ([_run(event="schedule"), _run(conclusion="failure")], "failed"),
+        ([_run(conclusion="failure")], "failed"),
+        ([_run(conclusion="cancelled")], "failed"),
+        ([_run(conclusion="skipped")], "failed"),
+        ([_run("in_progress", None)], "running"),
+        ([_run("queued", None), _run(conclusion="failure")], "running"),
+        # The same commit pushed to two branches: one complete green run is enough.
+        ([_run(conclusion="cancelled"), _run()], "passed"),
+    ],
+)
+def test_only_a_green_push_run_of_the_commit_itself_counts(
+    runs: Sequence[dict[str, object]], expected: str
+) -> None:
+    assert TESTED.verdict(runs, SHA) == expected
+
+
+@pytest.mark.parametrize(
+    ("refs", "expected"),
+    [
+        ([], False),
+        (["refs/remotes/origin/main"], True),
+        (["refs/remotes/origin/release/0.10.3"], True),
+        (["refs/remotes/origin/feat/x", "refs/remotes/origin/main"], True),
+        (["refs/remotes/origin/feat/x"], False),
+        (["refs/remotes/origin/feat/main", "refs/remotes/origin/mainline"], False),
+        (["refs/heads/main", "refs/tags/release/1"], False),
+        (["refs/remotes/origin/release/postgres-patch"], False),
+    ],
+)
+def test_only_main_and_release_branches_are_released_from(refs: list[str], expected: bool) -> None:
+    assert TESTED.may_release_from(refs) is expected
+
+
+def _wait(answers: Sequence[list[dict[str, object]] | OSError], minutes: float) -> int:
+    """`wait_for_ci` on a clock that only its own sleeps move; the last answer repeats. How
+    often it asked."""
+    now = 0.0
+    asked = 0
+
+    def ask() -> list[dict[str, object]]:
+        nonlocal asked
+        answer = answers[min(asked, len(answers) - 1)]
+        asked += 1
+        if isinstance(answer, OSError):
+            raise answer
+        return answer
+
+    def sleep(seconds: float) -> None:
+        nonlocal now
+        now += seconds
+
+    TESTED.wait_for_ci(ask, SHA, wait_seconds=minutes * 60, clock=lambda: now, sleep=sleep)
+    return asked
+
+
+def test_a_run_that_still_goes_is_waited_for() -> None:
+    going = [_run("in_progress", None)]
+    assert _wait([[], OSError("no answer"), going, going, [_run()]], 45) == 5
+
+
+@pytest.mark.parametrize(
+    ("answers", "minutes", "reason"),
+    [
+        ([[_run("in_progress", None)], [_run(conclusion="failure")]], 45, "did not pass"),
+        ([[_run("in_progress", None)]], 45, "is not done"),
+        ([[_run("in_progress", None)]], 0, "is not done"),
+        ([[]], 45, "no CI run"),
+        ([[_run(event="schedule")]], 45, "no CI run"),
+        ([OSError("no answer")], 45, "no CI run"),
+    ],
+)
+def test_an_untested_commit_stops_the_release(
+    answers: Sequence[list[dict[str, object]] | OSError], minutes: float, reason: str
+) -> None:
+    with pytest.raises(TESTED.NotTestedError, match=reason):
+        _wait(answers, minutes)
+
+
+def test_the_commit_and_its_branches_come_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def git(*args: str) -> str:
+        identity = ("-c", "user.name=t", "-c", "user.email=t@example.invalid")
+        done = subprocess.run(  # noqa: S603
+            ["git", "-C", str(tmp_path), *identity, *args],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        return done.stdout.strip()
+
+    git("init", "--quiet")
+    git("commit", "--quiet", "--allow-empty", "-m", "released")
+    released = git("rev-parse", "HEAD")
+    git("update-ref", "refs/remotes/origin/release/0.10.3", released)
+    monkeypatch.setattr(TESTED, "_runs", lambda repo, sha, token: [_run(sha=sha)])
+    assert TESTED.check(tmp_path, "o/n", "t", wait_seconds=0) == released
+
+    # One commit further, on no branch of origin.
+    git("commit", "--quiet", "--allow-empty", "-m", "stray")
+    with pytest.raises(TESTED.NotTestedError, match="not on main"):
+        TESTED.check(tmp_path, "o/n", "t", wait_seconds=0)
+
+
+def test_the_release_asks_before_anything_is_built_and_only_on_a_tag() -> None:
+    block = job("check")
+    assert "fetch-depth: 0" in block
+    step = block.split("      - name: The tagged commit is on main", 1)[1]
+    assert "if: ${{ github.event_name == 'push' }}" in step
+    assert 'release-tested.py --repo "$REPO" --wait 45' in step
+    # The job may take longer than the wait.
+    limit = re.search(r"timeout-minutes: (\d+)", block)
+    assert limit
+    assert int(limit.group(1)) > 45
+    # Everything else waits for `check`.
+    assert "needs: check\n" in job("scan-brievie")
+
+
+def test_ci_runs_on_a_push_to_a_release_branch() -> None:
+    trigger = CI.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
+    assert 'branches: [main, "release/**", "!release/postgres-patch"]' in trigger
+
+
 # --- the compose file ---------------------------------------------------------------------
 
 
@@ -306,8 +472,11 @@ def test_the_publish_job_has_the_rights_of_publish_and_nothing_wider() -> None:
     }
     assert permissions("scan-brievie") == {"contents: read"}
     assert permissions("build-proof") == {"contents: read"}
+    # Only `check` asks whether CI passed on the tagged commit.
+    assert permissions("check") == {"contents: read", "actions: read"}
+    assert WORKFLOW.count("      actions: ") == 1
     for name in JOBS:
-        if name != "release":
+        if name not in ("check", "release"):
             assert permissions(name) <= permissions(TAGS), name
     assert permissions("release") == {"contents: write"}
 
