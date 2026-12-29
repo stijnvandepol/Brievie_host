@@ -1,7 +1,7 @@
 """Background jobs of the back-up (Procrastinate queue `backup`, served by the keeper)."""
 
 import time
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import UUID
 
 from django.conf import settings
@@ -66,6 +66,14 @@ def backup_due(timestamp: int, *, now: int, hour: int) -> bool:
         tick += 3600
         if tick > last:
             return False
+
+
+def next_backup_tick(after: datetime, *, hour: int) -> datetime:
+    """Pure: the first hourly tick (half past) after `after` that is the nightly back-up's."""
+    tick = ((int(after.timestamp()) - 1800) // 3600 + 1) * 3600 + 1800
+    while not is_backup_hour(tick, hour=hour):
+        tick += 3600
+    return datetime.fromtimestamp(tick, tz=UTC)
 
 
 # Procrastinate reads a cron in UTC, and the hour is server time (audit, operations #7):
