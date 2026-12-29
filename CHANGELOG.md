@@ -12,7 +12,7 @@ de AI op pauze.
 
 **Voor je bijwerkt**
 
-- Je hoeft niets te doen. Na het bijwerken gaat er niets extra naar een AI-dienst en je akkoord
+- Meestal hoef je niets te doen. Na het bijwerken gaat er niets extra naar een AI-dienst en je akkoord
   blijft gelden. Wil je iets aanzetten waardoor er meer meegaat, zoals de namen van labels bij
   Streng? Dan leest een beheerder eerst de nieuwe uitleg en geeft akkoord.
 - Heb je Brievie open in een browser tijdens het bijwerken? Ververs daarna de pagina. Anders lukt
@@ -27,6 +27,9 @@ de AI op pauze.
   "Nooit naar AI" van die back-up terug. Keuzes van daarna zijn weg, en die brieven gaan dan weer naar
   de AI. Een versie van vóór deze lijst kent haar niet: dan blijft er niets door thuis. Controleer de
   lijst na het terugzetten.
+- Gebruik je AI op je eigen netwerk met een naam in het adres? Die naam moet naar een privé-adres
+  wijzen, zoals 192.168.1.20. Een Tailscale-adres telt niet. Anders mislukt het lezen van nieuwe
+  brieven. Zie Beveiliging.
 
 ### Toegevoegd
 
@@ -93,11 +96,6 @@ de AI op pauze.
 
 ### Opgelost
 
-- **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Een beheerder kon
-  een label op "Nooit naar AI" zetten en een regel maken die het geeft bij een woord of afzender. In
-  het logboek stond dan welke brieven thuisbleven, ook brieven die de beheerder niet mag zien. Dit kon
-  in 0.10.0, 0.10.1 en 0.10.2. Dat een brief niet verstuurd is, staat er nu alleen nog voor een beheerder die
-  de brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds.
 - **Geen afzender of naam meer in de titel van het tabblad.** Een browser bewaart die titel in de
   geschiedenis, ook nadat je bent uitgelogd. Bij een brief staat er nu "Brief", bij een eigen document
   "Document" en bij een persoon "Persoon". Op de pagina zelf zie je de afzender of naam nog wel. Titels
@@ -110,15 +108,66 @@ de AI op pauze.
 
 ### Beveiliging
 
+- **Trage verbindingen leggen Brievie niet meer stil.** Iemand in je netwerk, of op internet als de
+  webinterface daar open staat, kon zonder in te loggen met acht heel trage verzoeken zorgen dat
+  niemand Brievie nog kon gebruiken. Brievie wacht nu tot een verzoek helemaal binnen is, stopt een
+  verbinding die te traag is, en wacht niet meer op iemand die de bestanden van de webinterface heel
+  langzaam ophaalt. Een gewoon verzoek mag nog 64 KB groot zijn. Dat is ruim genoeg voor alles wat de
+  app en de webinterface sturen. Voor een brief controleren en voor uploaden gelden de oude grenzen.
+  Nog niet dicht: iemand die is ingelogd en heel langzaam uploadt of downloadt, en iemand die
+  heel veel verbindingen tegelijk opent en zo het geheugen vult. Een brief scannen op een trage
+  telefoon blijft werken. Na de eerste minuut is 8 KB per seconde genoeg. Een heel grote upload van
+  32 MB heeft ongeveer 36 KB per seconde nodig, want na 15 minuten stopt Brievie ermee.
+- **AI op je eigen netwerk blijft echt op je eigen netwerk.** Brievie controleerde niet waar een naam
+  als `http://ollama:11434` echt naartoe wijst. Bij een fout in je netwerk kon de tekst van een brief
+  zo op internet terechtkomen. Nu zoekt Brievie bij elk verzoek het adres op en verstuurt het alleen
+  naar een privé-adres. Wijst de naam naar internet? Dan gaat er niets weg en mislukt het lezen van
+  de brief. Bij de brief en in het verzendlogboek staat dan waarom. Vul in dat geval het IP-adres van
+  je AI in, op de pagina AI en privacy, en kies bij de brief "Opnieuw proberen". Je kunt nu ook een
+  naam als `nas.lan` of `host.docker.internal` invullen. Een Tailscale-adres (100.64 tot en met
+  100.127) telt nog niet als eigen netwerk.
+- **Het adres van je AI staat niet meer in het log.** Stond er een wachtwoord in dat adres, dan kwam
+  dat ook in het log.
 - **Je bestanden gaan niet meer mee onder de naam van iemand anders.** Voegde je veel bestanden
   tegelijk toe en logde iemand anders intussen in dezelfde browser in? Dan werden de bestanden die nog
-  wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.2 en eerder. Nu kijkt Brievie
+  wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.3 en eerder. Nu kijkt Brievie
   voor elk bestand wie er is ingelogd, en stopt als jij dat niet meer bent. Stopte het uploaden
   omdat je sessie eindigde? Dan zie je hoeveel bestanden je opnieuw moet kiezen, ook als je daarna in
   hetzelfde tabblad opnieuw inlogt. Iemand anders ziet dat niet.
 - **Nieuwere versies van twee onderdelen.** Het back-upprogramma restic is nu 0.20.0 en de PDF-lezer
   pypdfium2 is 5.16.1. In de nieuwe restic zijn bekende lekken gedicht. Je back-ups blijven werken en
   je hoeft niets te doen.
+
+## [0.10.3] - 2026-12-29
+
+Een lek in het verzendlogboek van de AI is gedicht. Gebruik je AI met meer mensen? Werk dan snel bij.
+Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
+
+### Beveiliging
+
+- **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Dit kon in 0.10.0,
+  0.10.1 en 0.10.2, alleen als AI aanstond. Een beheerder zag in het logboek ook dat een brief
+  thuisbleef die hij niet mag zien, zoals een privébrief of post van een collega: wanneer dat was en
+  waarom. De tekst stond er niet. Maar een beheerder kon een label op "Nooit naar AI" zetten en een
+  regel maken die het geeft bij een woord of afzender. Het logboek liet dan zien in welke nieuwe
+  brieven dat woord stond. Nu ziet een beheerder alleen nog dat een brief niet verstuurd is als hij
+  die brief mag zien. Staat een brief in de prullenbak of is hij gewist, dan staat het er voor
+  niemand meer. Wat wel verstuurd is, ziet elke beheerder nog steeds. Werk bij naar 0.10.3; meer
+  hoef je niet te doen. Het geldt dan ook voor wat er al in het logboek stond.
+
+### Opgelost
+
+- **Een nieuwe brief is na een stroomstoring niet leeg.** Viel de stroom uit vlak na het opslaan, dan
+  kon een pagina leeg zijn terwijl Brievie al had gezegd dat hij bewaard was. Brievie wacht nu tot de
+  pagina echt op de schijf staat.
+
+### Gewijzigd
+
+- **Uitleg over nieuwe versies.** In `docs/SELFHOST.md` stond dat Brievie een nieuwere versie meldt.
+  Dat klopte niet: Brievie zoekt nooit zelf naar een nieuwe versie. Er staat nu hoe je bericht krijgt
+  via GitHub.
+- **Uitleg over koppelingen.** `docs/PRIVACY.md` zegt nu wat er naar Paperless en naar een webhook
+  gaat. Naar Paperless gaat het hele bestand van de brief, dus ook een BSN dat op de pagina staat.
 
 ## [0.10.2] - 2026-12-27
 

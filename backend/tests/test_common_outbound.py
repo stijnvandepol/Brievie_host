@@ -178,6 +178,133 @@ def test_a_name_that_resolves_to_nothing_is_unreachable() -> None:
     assert (verdict.code, verdict.reason) == (UNREACHABLE, "no_address")
 
 
+# --- the own network (the AI of mode `local`) ---
+
+PUBLIC = "93.184.215.14"
+PUBLIC_SIX = "2606:2800:21f:cb07:6820:80da:af6b:8b2c"
+
+
+@pytest.mark.parametrize(
+    ("url", "resolved", "dialled"),
+    [
+        ("http://ollama:11434/v1", ["172.18.0.9"], ["172.18.0.9"]),
+        ("http://192.168.1.20:11434/v1", ["192.168.1.20"], ["192.168.1.20"]),
+        ("https://nas.local/v1", ["fd12:3456::7", "10.0.0.7"], ["fd12:3456::7", "10.0.0.7"]),
+        ("http://localhost:11434/v1", ["::1", "127.0.0.1"], ["::1", "127.0.0.1"]),
+        ("http://nas/v1", ["::ffff:192.168.1.20"], ["::ffff:192.168.1.20"]),
+        # A device at home with a public IPv6 address too: only the private one is dialled.
+        ("http://nas/v1", [PUBLIC_SIX, "192.168.1.20"], ["192.168.1.20"]),
+        ("http://nas/v1", ["fe80::1%eth0", "192.168.1.20"], ["192.168.1.20"]),
+    ],
+)
+def test_own_network_pins_to_the_addresses_at_home(
+    url: str, resolved: list[str], dialled: list[str]
+) -> None:
+    verdict = outbound.judge_own_network(url, resolved)
+    assert verdict.allowed, verdict
+    assert [verdict.address, *verdict.others] == dialled
+
+
+@pytest.mark.parametrize(
+    "resolved",
+    [
+        [PUBLIC],
+        [PUBLIC_SIX],
+        ["169.254.169.254"],
+        ["fe80::1"],
+        ["0.0.0.0"],  # noqa: S104 - refused here
+        ["::"],
+        ["224.0.0.1"],
+        ["192.0.2.10"],
+        # CGNAT: Tailscale's range, and that of internet providers (DECISIONS 2026-12-29).
+        ["100.101.102.103"],
+        ["::ffff:93.184.215.14"],
+        # Forms that lead to an IPv4 address elsewhere, also when that one looks private.
+        ["64:ff9b::a00:7"],
+        ["2002:a00:7::1"],
+        ["2001:0:4136:e378:8000:63bf:3fff:fdd2"],
+        ["nonsense"],
+    ],
+)
+def test_own_network_refuses_a_name_that_leads_elsewhere(resolved: list[str]) -> None:
+    verdict = outbound.judge_own_network("http://ollama:11434/v1", resolved)
+    assert (verdict.code, verdict.reason) == (REFUSED, "not_own_network")
+    assert (verdict.address, verdict.others) == ("", ())
+
+
+# Per literal address: may the AI of mode `local` be there?
+OWN_NETWORK_LITERALS = {
+    "127.0.0.1": True, "127.8.9.10": True, "::1": True, "10.0.0.7": True, "172.16.0.1": True,
+    "172.31.255.254": True, "192.168.1.20": True, "fd12:3456::7": True, "fc00::1": True,
+    "::ffff:192.168.1.20": True, "::ffff:127.0.0.1": True,
+    "0.0.0.0": False, "0.1.2.3": False, "::": False, "198.18.0.1": False,  # noqa: S104
+    "240.0.0.1": False, "255.255.255.255": False, "192.0.2.10": False, "192.0.0.8": False,
+    "203.0.113.9": False, "2001:db8::1": False, "169.254.169.254": False, "fe80::1": False,
+    "fec0::1": False, "224.0.0.1": False, "ff02::1": False, "100.64.0.1": False,
+    "100.127.255.254": False, "8.8.8.8": False, "172.32.0.1": False, PUBLIC_SIX: False,
+    "::ffff:8.8.8.8": False, "::ffff:0.0.0.0": False, "64:ff9b::a00:7": False,
+    "2002:a00:7::1": False, "2001:0:4136:e378:8000:63bf:3fff:fdd2": False,
+    "fd12::7%eth0": False,
+}  # fmt: skip
+
+
+@pytest.mark.parametrize(("literal", "allowed"), OWN_NETWORK_LITERALS.items())
+def test_an_address_is_judged_the_same_when_saved_and_when_dialled(
+    literal: str, allowed: bool
+) -> None:
+    """Else an address is saved and every letter fails, or a good one cannot be saved."""
+    from apps.pipeline.settings_service import is_on_own_network
+
+    host = f"[{literal}]" if ":" in literal else literal
+    url = f"http://{host}:11434/v1"
+    assert is_on_own_network(url) is allowed
+    assert outbound.judge_own_network(url, [literal]).allowed is allowed
+
+
+@pytest.mark.parametrize(
+    ("host", "possible"),
+    [("ollama", True), ("nas.lan", True), ("nas.local", True), ("host.docker.internal", True),
+     ("box.tail1234.ts.net", True), ("ai.example.com", True), ("ollama2", True),
+     ("134744072", False), ("0x7f000001", False), ("127.1", False), ("10.0.0.7.", False),
+     ("", False)],
+)  # fmt: skip
+def test_a_name_may_be_saved_as_where_it_leads_is_judged_at_every_request(
+    host: str, possible: bool
+) -> None:
+    assert outbound.may_be_on_own_network(host) is possible
+
+
+@pytest.mark.parametrize(
+    ("url", "valid"),
+    [("http://nas:11434/v1", True), ("http://jan:geheim@nas:11434/v1", True),
+     ("https://[fd12::7]:8443/v1", True), ("http://nas", True), ("http://127.1/v1", True),
+     ("http://nas:0/v1", False), ("http://nas:99999/v1", False), ("http://nas:abc/v1", False),
+     ("http://[v1.x]/v1", False), ("ftp://nas/v1", False), ("nas:11434", False), ("", False),
+     ("http://[fd12::7%25eth0]/v1", False)],
+)  # fmt: skip
+def test_an_address_the_connection_cannot_use_is_known_when_it_is_saved(
+    url: str, valid: bool
+) -> None:
+    """Judged as the transport takes the address apart. (`127.1` is a valid address that is
+    refused as not on the own network: another message.)"""
+    from apps.pipeline.own_network import is_usable
+
+    assert is_usable(url) is valid
+
+
+def test_an_integration_may_still_be_on_a_cgnat_address() -> None:
+    assert judge_address("https://nas.ts.net/", ["100.101.102.103"], OWN).allowed
+
+
+def test_own_network_without_an_answer_is_unreachable_not_refused() -> None:
+    assert outbound.judge_own_network("http://ollama:11434/v1", []).code == UNREACHABLE
+
+
+def test_an_integration_never_gets_a_second_address() -> None:
+    verdict = judge_address("https://p.example/", ["10.0.0.7", "10.0.0.8"], OWN)
+    assert (verdict.address, verdict.others) == ("10.0.0.7", ())
+
+
 def test_the_default_ports_and_the_lower_case_host() -> None:
     https = judge_address("HTTPS://Paperless.Example.COM/api", ["93.184.215.14"], OWN)
     assert (https.scheme, https.host, https.port) == ("https", "paperless.example.com", 443)
@@ -264,6 +391,36 @@ def test_the_backend_dials_only_the_judged_address() -> None:
     with pytest.raises(httpcore.ConnectError):
         backend.connect_unix_socket("/run/brievie/api/api.sock")
     assert dialled == [("93.184.215.14", 443)]
+
+
+def test_the_backend_tries_the_next_judged_address_only_without_a_connection() -> None:
+    dialled: list[str] = []
+
+    class FirstIsDown(httpcore.NetworkBackend):
+        def connect_tcp(
+            self,
+            host: str,
+            port: int,
+            timeout: float | None = None,
+            local_address: str | None = None,
+            socket_options: object = None,
+        ) -> httpcore.NetworkStream:
+            dialled.append(host)
+            if host == "::1":
+                raise httpcore.ConnectError("refused")
+            return httpcore.MockStream([])
+
+    backend = outbound.PinnedBackend(
+        "localhost",
+        11434,
+        "::1",
+        deadline=time.monotonic() + 5,
+        inner=FirstIsDown(),
+        others=("127.0.0.1", "10.0.0.7"),
+    )
+    backend.connect_tcp("localhost", 11434)
+    assert dialled == ["::1", "127.0.0.1"]
+    assert backend.dialled == [("::1", 11434), ("127.0.0.1", 11434)]
 
 
 def test_a_failed_connection_is_a_code_not_an_exception() -> None:

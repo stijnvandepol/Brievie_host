@@ -319,6 +319,7 @@ def test_every_outcome_is_on_one_side() -> None:
         Outcome.EXCLUDED_LABEL,
         Outcome.EXCLUDED_CHOICE,
         Outcome.BLOCKED_BY_GUARD,
+        Outcome.ADDRESS_REFUSED,
     }
     assert left | not_sent == set(Outcome)
     assert not_sent == send_log.NOT_SENT
