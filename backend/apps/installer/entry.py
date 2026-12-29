@@ -337,6 +337,7 @@ DERIVED_NAMES: dict[str, frozenset[str]] = {
             "BRIEVIE_PUBLIC_HOST_MATCH",
             "BRIEVIE_VPN_HOST_MATCH",
             "BRIEVIE_LOCAL_ADDRESSES",
+            "BRIEVIE_WEB_ROUTES",
             "BRIEVIE_DOCKER_GATEWAYS",
         }
     ),
@@ -539,6 +540,14 @@ def flags_step() -> None:
     facts_flag_step()
 
 
+def web_routes(environ: Mapping[str, str]) -> str:
+    """The routes on which Caddy serves the web app's files itself: the public one only while
+    the web interface is open there. Those requests never reach the api's own gate
+    (`apps.access.middleware.PublicRouteGate`), which reads the same switch."""
+    open_outside = gateways.is_true(environ.get("BRIEVIE_PUBLIC_WEB", ""))
+    return "private public" if open_outside else "private"
+
+
 def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
     """What the nine-service file derived from another setting: the public name Caddy
     matches (a name that resolves nowhere while unset), and intake's scan group; and for
@@ -551,6 +560,7 @@ def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, s
             "BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET,
             "BRIEVIE_VPN_HOST_MATCH": vpn or VPN_NAME_UNSET,
             "BRIEVIE_LOCAL_ADDRESSES": local_addresses(),
+            "BRIEVIE_WEB_ROUTES": web_routes(environ),
             "BRIEVIE_DOCKER_GATEWAYS": gateways.caddy_value(gateway_ranges(environ)),
         }
     if process == "api":

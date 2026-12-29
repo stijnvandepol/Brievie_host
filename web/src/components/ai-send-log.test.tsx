@@ -79,6 +79,10 @@ describe("the words of the send log", () => {
     expect(outcomeLabel("blocked_by_guard")).toBe(
       "Niet verstuurd: de laatste controle vond persoonsgegevens",
     );
+    // What to do is in the line itself: every new letter fails until it is done.
+    expect(outcomeLabel("address_refused", "local")).toBe(
+      "Niet verstuurd: het adres van de AI ligt niet op je eigen netwerk. Vul bij Waar het IP-adres van je AI in, zoals 192.168.1.20.",
+    );
     expect(outcomeLabel("failed")).toBe(
       "Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.",
     );

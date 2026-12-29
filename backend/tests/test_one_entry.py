@@ -1320,6 +1320,23 @@ def test_caddy_and_the_api_get_the_same_gateways(monkeypatch: pytest.MonkeyPatch
         assert "BRIEVIE_DOCKER_GATEWAYS" not in entry.environment_for(process, FULL, lists=LISTS)
 
 
+@pytest.mark.parametrize(
+    ("value", "routes"),
+    [("", "private"), ("false", "private"), ("nonsense", "private"),
+     ("true", "private public"), (" On ", "private public")],
+)  # fmt: skip
+def test_caddy_serves_the_web_files_outside_only_while_the_web_is_open_there(
+    value: str, routes: str
+) -> None:
+    """Caddy serves the web app's files itself; the api's gate (`PublicRouteGate`) does not see
+    those requests, so the start tells Caddy on which routes the web interface is open."""
+    caddy = entry.environment_for("caddy", {**FULL, "BRIEVIE_PUBLIC_WEB": value}, lists=LISTS)
+    assert caddy["BRIEVIE_WEB_ROUTES"] == routes
+    planted = {**FULL, "BRIEVIE_PUBLIC_WEB": value, "BRIEVIE_WEB_ROUTES": "private public"}
+    assert entry.environment_for("caddy", planted, lists=LISTS)["BRIEVIE_WEB_ROUTES"] == routes
+    assert "BRIEVIE_WEB_ROUTES" in entry.allowed_names("caddy", lists=LISTS)
+
+
 def test_trusting_the_gateway_gives_caddy_a_range_that_matches_no_home_address(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

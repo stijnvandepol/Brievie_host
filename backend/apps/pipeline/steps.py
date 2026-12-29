@@ -32,6 +32,7 @@ from apps.pipeline.errors import PermanentError, PipelineError, PostponedError
 from apps.pipeline.exclusions import Kept, NameReader, exclusion, stored_choices
 from apps.pipeline.models import AIRequestLog, AISettings
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, parse_answer, prepare
+from apps.pipeline.own_network import AddressRefusedError
 from apps.pipeline.persons import active_persons, every_person
 from apps.pipeline.providers import LLMProvider
 from apps.pipeline.schema import ExtractionPayload
@@ -662,9 +663,10 @@ def _ask(
 
     The answer's tags are restored before the schema is checked. One send log row per request
     that left, with the preset, counts and notice of that request: `sent`, or `failed` when
-    no usable answer came (also for the first of two tries); the error is raised again for
-    the job, unless the AI was paused meanwhile (`_paused_meanwhile`): then None. A letter
-    kept before anything left gets one row with the reason."""
+    no usable answer came (also for the first of two tries). `address_refused` when the address
+    of a local service was refused (`AddressRefusedError`); the error is raised again for the
+    job, unless the AI was paused meanwhile (`_paused_meanwhile`): then None. A letter kept
+    before anything left gets one row with the reason."""
     if reading.kept is not None:
         _record_kept(workspace_id, document_id, reading, reading.kept.logged)
         return reading.kept
@@ -681,7 +683,11 @@ def _ask(
         try:
             raw = provider.extract(request.request)
         except Exception as error:
-            _record(workspace_id, document_id, provider, sending, request, failed=True)
+            if isinstance(error, AddressRefusedError):
+                # Refused before a connection was made: `failed` would say text may have left.
+                _record_kept(workspace_id, document_id, reading, Outcome.ADDRESS_REFUSED)
+            else:
+                _record(workspace_id, document_id, provider, sending, request, failed=True)
             # Only a known failure of the service: a bug stays visible, paused or not.
             if isinstance(error, PipelineError) and _paused_meanwhile(
                 workspace_id, document_id, error.code
