@@ -2,9 +2,11 @@ name: CodeQL
 
 on:
   push:
-    branches: [main]
+    # A release branch too, so a hotfix is analysed before it is released. Not the PostgreSQL
+    # bot's branch, as in ci.yml: its pull request to main is analysed, and its merge.
+    branches: [main, "release/**", "!release/postgres-patch"]
   pull_request:
-    branches: [main]
+    branches: [main, "release/**", "!release/postgres-patch"]
   schedule:
     # Monday, Wednesday and Friday, 04:41 UTC (not on the hour, and an hour after ci.yml's
     # schedule), so new queries also run over code that has not changed.
