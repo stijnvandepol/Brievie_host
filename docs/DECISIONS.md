@@ -7590,15 +7590,16 @@ was lost. The notice already promised that such a letter waits; its text and ver
 - **Known costs.** These wait now, also with a correctly dated payment: an invoice that says "binnen 14
   dagen" beside its printed due date or has a period "t/m" a day ahead, "over 12 maanden", "u heeft 2
   jaar garantie", "al 25 jaar voor u", "zo snel mogelijk" about the sender, and "vandaag", "morgen",
-  "volgende week" or a part of a weekday ("dinsdagavond") in any sentence. Without a dated task also
-  "bel voor een afspraak" and a day ahead that asks nothing.
+  "volgende week" or a part of a weekday ("dinsdagavond") in any sentence. A weekday with a day and no
+  year after a term word ("uiterlijk dinsdag 1-12") waits too, also when the payment is due that very
+  day. Without a dated task also "bel voor een afspraak" and a day ahead that asks nothing.
 - **Known misses.** Of 128 hard sentences written to break it, 36 still confirm without a task and 59 beside
   a dated payment (97 and 128 before). By class:
   - a bare period: "ligt zes weken ter inzage", "de opzegtijd is een maand", "na acht weken verhoogd";
   - an event instead of a day: "voor de kerstvakantie", "voor de ingangsdatum", "tot het nieuwe jaar";
   - a bare weekday or count: "kom maandag", "for Friday", "by Friday, 5 pm", "na 14 dagen";
   - vague words: "tijdig", "eerstdaags", "binnen korte tijd", "betaal nu";
-  - a form of a date that is not read: "15/1", "uiterlijk 18.12", "uiterlijk vr. 18e", "15-01 09:45", "geldig tot 01/2027", "de vijftiende
+  - a form of a date that is not read: "15/1", "uiterlijk 18.12", "uiterlijk vr. 18e", "Vr. dec 18", "Friday, 18e", "15-01 09:45", "geldig tot 01/2027", "de vijftiende
     januari", "in januari";
   - damage by OCR: "b1nnen", "binnen14", "15 januarl", "15-O1-2027", and a word broken by a soft hyphen or U+2010;
   - beside a dated payment also every day ahead without a term word ("wij schrijven het rond 28 november
