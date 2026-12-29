@@ -55,6 +55,27 @@ describe("the back-up panel", () => {
     expect(screen.queryByRole("button", { name: "Nu back-uppen" })).not.toBeInTheDocument();
   });
 
+  it("explains every kind of wrong setting, not only a folder and an address", async () => {
+    asServerAdmin({ ...quiet, destination: "invalid", last_success_at: null });
+    renderApp("/server/back-up");
+    const text = await screen.findByText(/De instellingen voor de back-up kloppen niet/);
+    expect(text).toHaveTextContent("een map of een adres, niet allebei");
+    expect(text).toHaveTextContent("begint met rest: of s3:");
+    expect(text).toHaveTextContent("geen gebruikersnaam of wachtwoord");
+  });
+
+  it("is calm about a first back-up that is still to come", async () => {
+    asServerAdmin({
+      ...quiet,
+      late: true,
+      last_success_at: null,
+      first_backup_at: "2026-12-30T12:00:00Z",
+    });
+    renderApp("/server/back-up");
+    expect(await screen.findByText(/de eerste komt op 30 december 2026/)).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
   it("warns when the last back-up is late and shows the server's reason", async () => {
     asServerAdmin({
       ...quiet,

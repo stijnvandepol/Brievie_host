@@ -61,7 +61,9 @@ a REST server or S3 storage as the destination, also keep its user name and pass
 The sheet is one page. It shows the server's name, the date, the master key in groups
 of four characters, the fingerprint of the server's certificate authority, where the
 back-ups go, and the steps of a restore. With a separate back-up password (section 5)
-it also shows that second secret.
+it also shows that second secret. Brievie does not know which folder of the machine you mounted at
+`/backup`, so the sheet has a line to write it on; `BRIEVIE_BACKUP_DIR_HOST: "<the folder>"` under
+`environment:` prints it there instead.
 
 A server admin makes it in the web interface: **Account, Herstelblad**. It needs two-step
 verification on the admin's own account, set up at least a day ago, and a sign-in with the
@@ -172,6 +174,12 @@ folder on the system disk, and the "back-up" would sit next to the data it shoul
 
 - A server admin makes a back-up at once with "Nu back-uppen" under **Account, Back-up**, and
   sees the last back-up, its size, the last error and the destination (no credentials).
+- Every other page of the web interface warns a server admin when no back-up destination is set,
+  when the settings contradict each other or hold an address Brievie cannot use, when the folder is
+  not ready (a disk that was not connected at the start), when the last good back-up is more than 36
+  hours old, when the last attempt failed, or when none has succeeded yet. On a new installation
+  it says, without alarm, when the first back-up comes. That and "no destination" can be hidden,
+  until you sign out or close the tab. Somebody who never signs in sees no warning.
 - `docker compose exec brievie brievie-manage backup_status` shows the same in a terminal, and
   `brievie-manage backup_status --list` lists the back-ups on the destination with their
   number, date and whether each is complete, and the label of a safety back-up made by an
@@ -307,8 +315,8 @@ when a path has a form it does not know. It never follows a link. An error then 
 - **The master key with two people.** Keep it in the company's secret store, known to
   two people. A sheet in one drawer is a single point of failure.
 
-Planned for a later version: retention as a setting, a scheduled restore test, and a
-warning in the web interface.
+Planned for a later version: retention as a setting, a scheduled check and restore test, and a
+warning outside the web interface.
 
 ## 11. Where the document files live
 
@@ -1490,7 +1498,7 @@ reading it.
 | What | Why | How |
 | --- | --- | --- |
 | Restoring (`restore_install`) | stops nothing itself, replaces data | `docker compose run --rm brievie restore_install ...` |
-| A repository check with a sample read-back | not on the list of `brievie-manage` | `docker compose run --rm brievie manage backup --check` with Brievie stopped |
+| A repository check with a sample read-back | no command for it in this form: `manage backup --check` waits for the back-up service, which does not run while Brievie is stopped | Brievie does it itself after the back-up before an update; to be sure of a back-up, restore it on a spare machine (section 7) |
 | A new workspace, a cleared second step | not on the list of `brievie-manage` | `docker compose run --rm brievie manage create_workspace ...` with Brievie stopped (sections 17 and 18) |
 | Installing Docker, the first `up`, a fixed IP or `.local` name | outside Brievie | your Docker tool and router |
 

@@ -119,6 +119,8 @@ def get_backup_status(request: HttpRequest) -> BackupStatusOut:
         running=found.running,
         late=found.late,
         destination_ready=found.destination_ready,
+        first_backup_at=found.first_backup_at,
+        running_too_long=found.running_too_long,
     )
 
 
