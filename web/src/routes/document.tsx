@@ -120,9 +120,9 @@ function Proposals({ proposals }: { proposals: Proposal[] }) {
   );
 }
 
-/** An own document whose text was not read (archive spec S 6.2 point 5): it is in the
- * archive anyway; an editor may have it read again. */
-/** What went wrong with reading the letter or document, with the button to read it again. */
+/** What went wrong with reading the letter or document, with the button to
+ * read it again for an editor. An own document (archive spec S 6.2 point 5) is in the archive
+ * anyway. */
 function FailedNotice({
   workspaceId,
   document,

@@ -350,6 +350,10 @@ NOT_LOCAL = (
             NOT_LOCAL,
         ),
         (
+            {"mode": "local", "base_url": "http://nas:99999/v1", "model": "qwen"},
+            "Dit adres van de AI-dienst klopt niet.",
+        ),
+        (
             {"mode": "external", "base_url": "http://llm.example.com/v1", "model": "m",
              "api_key": API_KEY, "consent_address": "http://llm.example.com/v1"},
             "Het adres van een AI-dienst op internet moet met https:// beginnen.",

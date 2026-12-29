@@ -30,6 +30,22 @@ class AddressRefusedError(PermanentError):
         super().__init__("ai_address_refused")
 
 
+def _dialled(url: httpx.URL) -> str:
+    """The address as it is called: without a user and password (httpx makes a header of
+    those)."""
+    return f"{url.scheme}://{url.netloc.decode('ascii')}{url.raw_path.decode('ascii')}"
+
+
+def is_usable(url: str) -> bool:
+    """Whether the transport can call `url` at all, for the moment it is saved. Not whether it
+    is on the own network."""
+    try:
+        target = outbound.parse_target(_dialled(httpx.URL(url)))
+    except httpx.InvalidURL:
+        return False
+    return not isinstance(target, outbound.Verdict) or target.code != outbound.INVALID
+
+
 class OwnNetworkTransport(httpx.BaseTransport):
     """One request to an address on the own network, or `AddressRefusedError`."""
 
@@ -47,9 +63,7 @@ class OwnNetworkTransport(httpx.BaseTransport):
         self._backend = backend
 
     def handle_request(self, request: httpx.Request) -> httpx.Response:
-        # Without a user and password of the address: httpx made a header of those.
-        origin = f"{request.url.scheme}://{request.url.netloc.decode('ascii')}"
-        url = origin + request.url.raw_path.decode("ascii")
+        url = _dialled(request.url)
         verdict = self._judge(url)
         if verdict.code == outbound.UNREACHABLE:
             raise httpx.ConnectError("no address")

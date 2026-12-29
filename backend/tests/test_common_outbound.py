@@ -274,6 +274,24 @@ def test_a_name_may_be_saved_as_where_it_leads_is_judged_at_every_request(
     assert outbound.may_be_on_own_network(host) is possible
 
 
+@pytest.mark.parametrize(
+    ("url", "valid"),
+    [("http://nas:11434/v1", True), ("http://jan:geheim@nas:11434/v1", True),
+     ("https://[fd12::7]:8443/v1", True), ("http://nas", True), ("http://127.1/v1", True),
+     ("http://nas:0/v1", False), ("http://nas:99999/v1", False), ("http://nas:abc/v1", False),
+     ("http://[v1.x]/v1", False), ("ftp://nas/v1", False), ("nas:11434", False), ("", False),
+     ("http://[fd12::7%25eth0]/v1", False)],
+)  # fmt: skip
+def test_an_address_the_connection_cannot_use_is_known_when_it_is_saved(
+    url: str, valid: bool
+) -> None:
+    """Judged as the transport takes the address apart. (`127.1` is a valid address that is
+    refused as not on the own network: another message.)"""
+    from apps.pipeline.own_network import is_usable
+
+    assert is_usable(url) is valid
+
+
 def test_an_integration_may_still_be_on_a_cgnat_address() -> None:
     assert judge_address("https://nas.ts.net/", ["100.101.102.103"], OWN).allowed
 

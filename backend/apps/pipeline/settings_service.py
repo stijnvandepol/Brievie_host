@@ -33,7 +33,7 @@ from apps.pipeline.models import (
     AISettings,
     default_ai_tasks,
 )
-from apps.pipeline.own_network import OwnNetworkTransport
+from apps.pipeline.own_network import OwnNetworkTransport, is_usable
 from apps.pipeline.providers import (
     READ_SECONDS,
     TOTAL_SECONDS,
@@ -270,6 +270,7 @@ def resolve(*, mode: str, base_url: str, model: str, supplier: str = DEFAULT_SUP
         raise AiSettingsError("unknown_supplier", f"Unknown supplier: {supplier!r}")
     if mode == AISettings.Mode.OFF:
         return Target(mode, AISettings.Api.OPENAI, "", "", "", "")
+    base_url = base_url.strip()
     api: str = AISettings.Api.OPENAI
     if mode == AISettings.Mode.EXTERNAL:
         api = preset.api
@@ -291,6 +292,8 @@ def resolve(*, mode: str, base_url: str, model: str, supplier: str = DEFAULT_SUP
         # A preset's name on somebody else's server would be a false statement.
         named = supplier if host == _host(preset.base_url) else CUSTOM_SUPPLIER
         return Target(mode, api, named, base_url, model, host)
+    if not is_usable(base_url):
+        raise AiSettingsError("address_invalid", "The address of the AI service is not valid.")
     if not is_on_own_network(base_url):
         raise AiSettingsError("not_local", "A local AI service must be on the own network.")
     if not model:
@@ -1857,12 +1860,16 @@ def _check_address(url: str) -> None:
     if len(url) > (AISettings._meta.get_field("base_url").max_length or 0):
         raise AiSettingsError("address_invalid", "The address of the AI service is too long.")
     try:
-        host = urlsplit(url).hostname or ""
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        # Read here, as `urlsplit` only judges a port when it is asked for.
+        if parts.port == 0 or ("[" in parts.netloc and not _is_ip_literal(host)):
+            raise ValueError
     except ValueError:
         raise AiSettingsError(
             "address_invalid", "The address of the AI service is not valid."
         ) from None
-    if host.startswith("[") or _is_ip_literal(host):
+    if _is_ip_literal(host):
         return
     labels = host.rstrip(".").split(".")
     if len(host) > _MAX_HOST or not all(_HOST_LABEL.fullmatch(label) for label in labels):

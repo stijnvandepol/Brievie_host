@@ -267,7 +267,7 @@ def test_local_accepts_addresses_on_the_own_network(ws_a: Workspace, url: str) -
 
 @pytest.mark.parametrize(
     "url",
-    ["http://8.8.8.8/v1", "", "ftp://ollama/v1", "http://[2a00:1450:4001::200e]/v1",
+    ["http://8.8.8.8/v1", "http://[2a00:1450:4001::200e]/v1",
      "http://0.0.0.0:11434/v1", "http://[::]:11434/v1", "http://198.18.0.1/v1",
      "http://100.101.102.103:11434/v1"],
 )  # fmt: skip
@@ -277,6 +277,29 @@ def test_local_refuses_addresses_outside_the_own_network(ws_a: Workspace, url: s
         settings_service.configure(
             workspace_id=ws_a.id, mode="local", base_url=url, model="qwen", api_key=None
         )
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["", "ftp://ollama/v1", "http://nas:0/v1", "http://nas:99999/v1", "http://nas:abc/v1",
+     "http://[v1.x]/v1"],
+)  # fmt: skip
+def test_an_address_that_cannot_be_called_is_not_valid(ws_a: Workspace, url: str) -> None:
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        for mode in ("local", "external"):
+            if mode == "external" and url in ("", "ftp://ollama/v1"):
+                continue  # The supplier's own address, and "an https address".
+            with pytest.raises(settings_service.AiSettingsError) as refused:
+                settings_service.resolve(
+                    mode=mode, base_url=url.replace("http:", "https:"), model="qwen"
+                )
+            assert refused.value.reason == "address_invalid", mode
+
+
+def test_spaces_around_an_address_are_left_out() -> None:
+    for mode, url in (("local", "http://nas:11434/v1"), ("external", "https://llm.example.com/v1")):
+        target = settings_service.resolve(mode=mode, base_url=f" {url}\n", model="qwen")
+        assert target.base_url == url
 
 
 CLOUD_MODELS = ["glm-4.6:cloud", "gpt-oss:120b-cloud", " Qwen3-Coder:480B-Cloud "]
