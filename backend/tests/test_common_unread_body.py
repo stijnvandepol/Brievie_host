@@ -4,11 +4,9 @@ of the body is read. Else a few slow clients without an account would hold every
 
 import io
 import uuid
-from collections.abc import Callable
 
 import pytest
-from django.core.handlers.wsgi import WSGIHandler
-from django.test import RequestFactory
+from django.test import Client, RequestFactory
 
 DOCUMENTS = f"/api/v1/workspaces/{uuid.uuid4()}/documents"
 FORM = "multipart/form-data; boundary=x"
@@ -42,15 +40,11 @@ def test_a_stranger_is_refused_before_the_body_is_read(
     environ["wsgi.input"] = NeverRead()
     if authorization:
         environ["HTTP_AUTHORIZATION"] = authorization
-    seen: list[str] = []
 
-    def start(
-        status: str, headers: list[tuple[str, str]], exc_info: object = None, /
-    ) -> Callable[[bytes], object]:
-        seen.append(status)
-        return lambda data: None
+    # Not `WSGIHandler` itself: its `request_started` signal closes the connection that holds the
+    # test's transaction (`close_old_connections`), and looking up the token then answers 500.
+    # The test client sends the same environ through the same middleware without that signal.
+    response = Client(enforce_csrf_checks=True).request(**environ)
 
-    response = WSGIHandler()(environ, start)
-
-    assert seen == ["401 Unauthorized"]
-    assert b"not_authenticated" in b"".join(response)
+    assert response.status_code == 401
+    assert response.json()["code"] == "not_authenticated"

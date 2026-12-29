@@ -385,10 +385,17 @@ LONG_HOST = "ollama-inference-gateway.huis-van-de-familie.example-lan.local"
 def test_local_refuses_numeric_host_forms(ws_a: Workspace, url: str) -> None:
     # A resolver reads these as IPv4 addresses (8.8.8.8, 127.0.0.1, ...), not as names.
     assert not settings_service.is_on_own_network(url)
-    with workspace_context(ws_a.id, actor=SYSTEM), pytest.raises(ValueError, match="network"):
+    with (
+        workspace_context(ws_a.id, actor=SYSTEM),
+        pytest.raises(settings_service.AiSettingsError) as refused,
+    ):
         settings_service.configure(
             workspace_id=ws_a.id, mode="local", base_url=url, model="qwen", api_key=None
         )
+    # httpx itself refuses four parts with a leading zero as an IPv4 address, so that one can
+    # never be called (`own_network.is_usable`, asked first); the other forms it takes as a name.
+    expected = "address_invalid" if url == "http://0177.0.0.1/v1" else "not_local"
+    assert refused.value.reason == expected
 
 
 @pytest.mark.parametrize(
