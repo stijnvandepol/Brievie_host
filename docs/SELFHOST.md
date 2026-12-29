@@ -970,16 +970,22 @@ real hardware, an update with a remote destination, and two releases in a row ov
   that Docker cuts short is a crash for PostgreSQL: the next start recovers, and no committed
   letter is lost.
 - **Letters fail with `ai_address_refused` in the log.** You use an AI on your own network, and
-  the name in its address leads to an address on the internet (or to nothing at home that Brievie
-  may use). Nothing was sent. Give the AI service a private address in your DNS, or type its IP
-  address (`http://192.168.1.20:11434/v1`) on the page **AI en privacy**. A name with only a public
-  IPv6 address is refused too, also when the device stands in your home. Those letters stay in
-  Brievie, without what the AI would have read; check them by hand.
-- **An upload stops halfway on a very slow connection.** Caddy ends an upload that, after its
-  first minute, brings in less than 8 KiB a second on average (64 kbit/s), and any other request
-  body after 30 seconds under the same rate. A header must arrive within 15 seconds. This keeps a
-  few slow connections from holding up everybody else. There is no limit on how long a large
-  upload or a download may take as long as it keeps going.
+  its address leads to the internet (or to nothing at home that Brievie may use). Nothing was
+  sent. The letter and the send log on the page **AI en privacy** say so too. Give the AI service a
+  private address in your DNS, or type its IP address (`http://192.168.1.20:11434/v1`) on that page.
+  A Tailscale address (`100.64.0.0/10`) and a name with only a public IPv6 address are refused too,
+  also when the device stands in your home. Then press **Opnieuw proberen** on each letter.
+- **An upload stops halfway on a very slow connection.** Two limits. Caddy ends an upload that,
+  after its first minute, brings in less than 8 KiB a second on average (64 kbit/s), and any other
+  request body after 30 seconds under the same rate; a header must arrive within 15 seconds. And an
+  upload that takes longer than 15 minutes fails in the database: the largest one (32 MiB) needs about
+  36 KB a second, a smaller one less. Send fewer pages at a time, or use a faster connection.
+- **A limit on the container's memory (advice).** The compose file sets none, so when Brievie uses
+  all memory, the whole machine suffers. On a machine that does more than Brievie, add
+  `mem_limit: 2g` under the service `brievie`. Not less: reading one PDF may take up to 1.5 GB, and
+  the files in `/run` and `/tmp` count too. Above the limit Docker stops a process or the container,
+  and it starts again. Not measured on a NAS yet. Some Synology kernels do not support the limit; Docker
+  then says so when it starts.
 - **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
   shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 

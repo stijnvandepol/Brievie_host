@@ -28,7 +28,8 @@ de AI op pauze.
   de AI. Een versie van vóór deze lijst kent haar niet: dan blijft er niets door thuis. Controleer de
   lijst na het terugzetten.
 - Gebruik je AI op je eigen netwerk met een naam in het adres? Die naam moet naar een privé-adres
-  wijzen, zoals 192.168.1.20. Anders mislukt het lezen van nieuwe brieven. Zie Beveiliging.
+  wijzen, zoals 192.168.1.20. Een Tailscale-adres telt niet. Anders mislukt het lezen van nieuwe
+  brieven. Zie Beveiliging.
 
 ### Toegevoegd
 
@@ -101,17 +102,22 @@ de AI op pauze.
 
 ### Beveiliging
 
-- **Trage verbindingen leggen Brievie niet meer stil.** Iemand in je netwerk kon zonder in te loggen
-  met acht heel trage verzoeken zorgen dat niemand Brievie nog kon gebruiken. Dat lukt zo niet meer.
-  Brievie wacht nu tot een gewoon verzoek helemaal binnen is, en stopt een verbinding die
-  te traag is. Een brief scannen op een trage telefoon blijft werken: na de eerste minuut is 8 KB per
-  seconde genoeg.
+- **Trage verbindingen kunnen Brievie veel minder makkelijk stilleggen.** Iemand in je netwerk kon
+  zonder in te loggen met acht heel trage verzoeken zorgen dat niemand Brievie nog kon gebruiken.
+  Brievie wacht nu tot een gewoon verzoek helemaal binnen is, stopt een verbinding die te traag
+  is, en wacht niet meer op iemand die de bestanden van de webinterface heel langzaam ophaalt.
+  Nog niet dicht: iemand die expres veel grotere verzoeken stuurt en die daarna traag afmaakt, en
+  iemand die is ingelogd en heel langzaam uploadt of downloadt. Een brief scannen op een trage
+  telefoon blijft werken. Na de eerste minuut is 8 KB per seconde genoeg. Een heel grote upload van
+  32 MB heeft ongeveer 36 KB per seconde nodig, want na 15 minuten stopt Brievie ermee.
 - **AI op je eigen netwerk blijft echt op je eigen netwerk.** Brievie controleerde niet waar een naam
   als `http://ollama:11434` echt naartoe wijst. Bij een fout in je netwerk kon de tekst van een brief
   zo op internet terechtkomen. Nu zoekt Brievie bij elk verzoek het adres op en verstuurt het alleen
   naar een privé-adres. Wijst de naam naar internet? Dan gaat er niets weg en mislukt het lezen van
-  de brief. In het log staat dan `ai_address_refused`. Vul in dat geval het IP-adres van je AI in, op
-  de pagina AI en privacy.
+  de brief. Bij de brief en in het verzendlogboek staat dan waarom. Vul in dat geval het IP-adres van
+  je AI in, op de pagina AI en privacy, en kies bij de brief "Opnieuw proberen". Je kunt nu ook een
+  naam als `nas.lan` of `host.docker.internal` invullen. Een Tailscale-adres (100.64 tot en met
+  100.127) telt nog niet als eigen netwerk.
 - **Het adres van je AI staat niet meer in het log.** Stond er een wachtwoord in dat adres, dan kwam
   dat ook in het log.
 - **Je bestanden gaan niet meer mee onder de naam van iemand anders.** Voegde je veel bestanden
