@@ -219,3 +219,14 @@ def test_a_separate_password_is_put_in_place_before_import_keys() -> None:
     assert "nog niet" in steps[0]
     plain = sheet._restore_steps(separate_password=False)[2]
     assert "BRIEVIE_BACKUP_PASSWORD" not in plain
+
+
+def test_a_mounted_folder_without_a_host_path_gets_a_line_to_fill_in(settings: object) -> None:
+    """The one-container form knows only that `/backup` is a mount, not which folder it is
+    (audit 28-12, 03 B5): the sheet asks for it instead of saying that nothing is set."""
+    settings.BRIEVIE_BACKUP_DIR_SET = True  # type: ignore[attr-defined]
+    data = sheet.sheet_data()
+    assert "Nog niet ingesteld" not in data.destination
+    assert ":/backup" in data.destination
+    assert "Schrijf hier op welke map of schijf het is: ____" in data.destination
+    assert "Schrijf hier op welke map of schijf het is: ____" in sheet.render_sheet(data)

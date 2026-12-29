@@ -13,6 +13,7 @@ from pytest_django import Settings
 from apps.backup import jobs, schedule
 from apps.backup.errors import BackupError
 from apps.backup.models import BackupRun
+from tests.factories import UserFactory
 
 
 def succeeded(hours_ago: float, *, kind: str = "backup", destination_kind: str = "folder") -> None:
@@ -250,3 +251,74 @@ def test_a_failure_after_the_last_success_is_shown_and_an_older_one_is_not(
 def test_an_open_run_is_running(configured_folder: Path) -> None:
     schedule.request_manual()
     assert schedule.status().running
+
+
+# --- the first back-up of a new installation (review of the back-up warning) ---
+
+
+@pytest.mark.parametrize(
+    ("after", "hour", "tick"),
+    [
+        # 14:00 in Amsterdam: the coming night, 02:30 local.
+        ("2026-01-15T13:00:00", 2, "2026-01-16T01:30:00"),
+        # 01:00 in Amsterdam: this same night.
+        ("2026-01-15T00:00:00", 2, "2026-01-15T01:30:00"),
+        # On the tick itself: that one has gone.
+        ("2026-01-15T01:30:00", 2, "2026-01-16T01:30:00"),
+        ("2026-07-15T13:00:00", 2, "2026-07-16T00:30:00"),
+        ("2026-01-15T13:00:00", 23, "2026-01-15T22:30:00"),
+        # The night the clock skips 02:30.
+        ("2026-03-28T13:00:00", 2, "2026-03-29T01:30:00"),
+    ],
+)
+def test_the_next_night_is_the_first_tick_in_the_back_up_hour(
+    after: str, hour: int, tick: str
+) -> None:
+    found = jobs.next_backup_tick(datetime.fromtimestamp(_utc(after), tz=UTC), hour=hour)
+    assert found == datetime.fromtimestamp(_utc(tick), tz=UTC)
+
+
+SET_UP = datetime(2026, 1, 15, 13, 0, tzinfo=UTC)  # 14:00 in Amsterdam
+FIRST_NIGHT = datetime(2026, 1, 16, 1, 30, tzinfo=UTC)
+
+
+def _set_up() -> None:
+    user = UserFactory.create()
+    type(user).objects.filter(id=user.id).update(created_at=SET_UP)
+
+
+def test_the_first_back_up_is_awaited_until_the_first_night(configured_folder: Path) -> None:
+    _set_up()
+    before = schedule.status(now=FIRST_NIGHT - timedelta(minutes=1))
+    assert before.first_backup_at == FIRST_NIGHT
+    # Nothing ran that night (the server was off, the keeper does not run): no longer calm.
+    assert schedule.status(now=FIRST_NIGHT).first_backup_at is None
+    assert schedule.status(now=FIRST_NIGHT).late
+
+
+def test_no_first_back_up_is_awaited_without_a_destination(settings: Settings) -> None:
+    _set_up()
+    assert schedule.status(now=SET_UP).first_backup_at is None
+
+
+def test_no_first_back_up_is_awaited_after_a_success(configured_folder: Path) -> None:
+    _set_up()
+    succeeded(1)
+    assert schedule.status(now=SET_UP).first_backup_at is None
+
+
+@pytest.mark.parametrize("status", ["queued", "running"])
+def test_a_run_open_for_more_than_six_hours_is_open_too_long(
+    configured_folder: Path, status: str
+) -> None:
+    now = timezone.now()
+    since = now - timedelta(hours=6)
+    run = BackupRun.objects.create(
+        kind="backup", status=status, started_at=since if status == "running" else None
+    )
+    created = since if status == "queued" else since - timedelta(days=1)
+    BackupRun.objects.filter(id=run.id).update(created_at=created)
+    assert not schedule.status(now=now).running_too_long
+    later = schedule.status(now=now + timedelta(minutes=1))
+    assert later.running
+    assert later.running_too_long

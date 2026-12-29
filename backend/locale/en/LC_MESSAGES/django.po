@@ -1479,6 +1479,10 @@ msgstr "Wait until you see “Restore succeeded.”. Then open Brievie as you ar
 msgid "Nog niet ingesteld"
 msgstr "Not set up yet"
 
+#: apps/backup/sheet.py
+msgid "Een map die in het compose-bestand bij volumes vóór :/backup staat. Schrijf hier op welke map of schijf het is: ______________________________"
+msgstr "A folder that stands before :/backup under volumes in the compose file. Write here which folder or disk it is: ______________________________"
+
 #: apps/backup/templates/backup/recovery_sheet.html
 msgid "Herstelblad Brievie"
 msgstr "Brievie recovery sheet"

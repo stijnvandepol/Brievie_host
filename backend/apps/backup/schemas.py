@@ -21,6 +21,11 @@ class BackupStatusOut(Schema):
     # 0.9.9: False when the start saw the back-up folder without Brievie's marker (often a
     # back-up disk that is not connected) and no back-up succeeded since.
     destination_ready: bool = True
+    # When a new installation's first back-up comes. null once one succeeded, without a
+    # destination, and when that moment passed without one.
+    first_backup_at: datetime | None = None
+    # The back-up that is queued or running has been so for more than six hours.
+    running_too_long: bool = False
 
 
 class BackupRunOut(Schema):

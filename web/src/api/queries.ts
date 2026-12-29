@@ -680,6 +680,35 @@ export const backupStatusQuery = queryOptions({
   refetchInterval: (query) => (query.state.data?.running ? 5000 : false),
 });
 
+/** How often the warning on every page looks at the back-up again, and while one runs. */
+export const BACKUP_WATCH_MS = 5 * 60_000;
+export const BACKUP_WATCH_RUNNING_MS = 30_000;
+
+type WatchState = {
+  data?: { running: boolean };
+  dataUpdatedAt: number;
+  errorUpdatedAt: number;
+};
+
+const watchPause = (query: { state: WatchState }) =>
+  query.state.data?.running ? BACKUP_WATCH_RUNNING_MS : BACKUP_WATCH_MS;
+
+/** Whether the last try, also one that failed, is long enough ago for another. */
+const watchDue = (query: { state: WatchState }) =>
+  Date.now() - Math.max(query.state.dataUpdatedAt, query.state.errorUpdatedAt) >= watchPause(query);
+
+/** The same answer for the warning on every page (server admins). Every page draws it anew, so
+ * a page change asks again only when the pause is over. A return to the tab never does: somebody
+ * else may have signed in in another tab, which `me` finds out at that same moment. */
+export const backupWatchQuery = queryOptions({
+  ...backupStatusQuery,
+  staleTime: watchPause,
+  refetchInterval: watchPause,
+  refetchOnMount: watchDue,
+  refetchOnWindowFocus: false,
+  retryOnMount: watchDue,
+});
+
 /** "Van buiten bereikbaar": server admins only; never cached between visits. */
 export const externalAccessQuery = queryOptions({
   queryKey: ["server", "external-access"],

@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hideBackupProblem, isBackupProblemHidden } from "../backup-warning";
 import { isDismissedPending, showDismissed } from "../duplicate-notice";
 import { showLetterGone, takeLetterGone } from "../lost-letter";
 import { requestSearch } from "../search-term";
@@ -578,5 +579,71 @@ describe("the upload queue of the person before", () => {
     }
     await waitFor(() => expect(screen.getAllByText(ADDED)).toHaveLength(5));
     expect([...uploads.sent].sort()).toEqual(names);
+  });
+});
+
+describe("the back-up banner of a server admin", () => {
+  const REGION = { name: "Stand van de back-up" };
+
+  /** Mara is a server admin with a visible banner. Counts what others ask of the back-up. */
+  async function maraSeesTheBanner() {
+    const asked = { byOthers: 0 };
+    server.use(
+      http.get(`*${API}/me`, () => {
+        if (session === null) return ended();
+        return HttpResponse.json(session === "bram" ? bram : { ...mara, is_server_admin: true });
+      }),
+      http.get(`*${API}/server/backup-status`, () => {
+        if (session !== "mara") {
+          asked.byOthers += 1;
+          return HttpResponse.json(errorBody("forbidden", "Nee."), { status: 403 });
+        }
+        return HttpResponse.json({
+          destination: "none",
+          last_success_at: null,
+          last_success_size_bytes: null,
+          last_failure_at: null,
+          last_failure_reason: "",
+          last_check_at: null,
+          running: false,
+          late: false,
+          destination_ready: true,
+          first_backup_at: null,
+          running_too_long: false,
+        });
+      }),
+      http.post(`*${API}/auth/logout`, () => {
+        session = null;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const app = open(`/w/${workspace.id}/mijn-post`);
+    await screen.findByRole("region", REGION);
+    hideBackupProblem("first", mara.id);
+    return { app, asked };
+  }
+
+  async function nothingIsLeft(asked: { byOthers: number }) {
+    await screen.findByRole("button", { name: "Account: Bram" });
+    await pause();
+    expect(asked.byOthers).toBe(0);
+    expect(screen.queryByRole("region", REGION)).not.toBeInTheDocument();
+    expect(isBackupProblemHidden("first", mara.id)).toBe(false);
+  }
+
+  it("is gone for a member who signs in after Mara signed out", async () => {
+    const { app, asked } = await maraSeesTheBanner();
+    await app.u.click(screen.getByRole("button", { name: "Account: Mara" }));
+    await app.u.click(await screen.findByRole("button", { name: "Uitloggen" }));
+    await screen.findByRole("heading", { level: 1, name: "Inloggen" });
+    await signIn(app, "bram");
+    await nothingIsLeft(asked);
+  });
+
+  it("is gone for a member who signed in in another tab, without asking for them", async () => {
+    const { asked } = await maraSeesTheBanner();
+    session = "bram";
+    comeBack();
+    await nothingIsLeft(asked);
   });
 });
