@@ -53,17 +53,61 @@ def test_document_upload_has_its_own_body_limit() -> None:
     assert "import to_api {args[0]}" in general
 
 
-def test_a_general_body_is_taken_in_whole_before_the_api_hears_of_it() -> None:
+def test_an_ordinary_body_is_taken_in_whole_before_the_api_hears_of_it() -> None:
     """Audit 28-12, B1: the api answers 8 requests at once (gthread, 2 x 4), and a body that
-    came in a byte at a time held one each. Caddy takes a general body in first, up to that
-    route's own limit. An upload is not buffered (the limit in memory for anyone who asks);
+    came in a byte at a time held one each. Caddy takes the first 64 KiB of a general body in
+    first: every ordinary JSON request fits, and 250 streams of one HTTP/2 connection hold
+    16 MiB, not 650. A larger body passes on under the same times. An upload is not buffered;
     `SessionAuth` and the device token refuse an unknown caller before its body is read."""
     assert "request_buffers {args[1]}" in block("(to_api) {")
     general = code(handle_block("handle {")).splitlines()
     upload = code(handle_block("handle @documentUpload {")).splitlines()
-    assert "\t\timport to_api {args[0]} {$BRIEVIE_MAX_BODY_BYTES}" in general
+    assert "\t\timport to_api {args[0]} 65536" in general
     assert "\t\timport to_api {args[0]} 0" in upload
     assert "unlimited" not in code(CADDYFILE)
+
+
+def test_the_buffer_holds_the_largest_text_a_general_request_may_have() -> None:
+    """The largest text field of a JSON request is a CA certificate (20,000 characters)."""
+    from apps.integrations.schemas import IntegrationIn
+
+    longest = [
+        part.max_length
+        for part in IntegrationIn.model_fields["ca_pem"].metadata
+        if hasattr(part, "max_length")
+    ]
+    match = re.search(r"import to_api \{args\[0\]\} (\d+)", handle_block("handle {"))
+    assert match
+    assert 3 * max(longest) <= int(match.group(1)) <= 256 * 1024
+
+
+def test_caddy_serves_the_web_apps_files_itself() -> None:
+    """Review of the B1 repair: Django served them, so eight clients that asked for a script
+    and barely read it held every request of the api. Caddy reads the same files from the image;
+    a file that is not there still goes to the api, whose 404 no browser keeps for a year."""
+    matcher = [line.split() for line in code(block("\t@webFiles {")).splitlines() if line.strip()]
+    assert matcher == [
+        ["method", "GET", "HEAD"],
+        ["path", "/assets/*"],
+        ["vars", "brievie_route", "{$BRIEVIE_WEB_ROUTES:private}"],
+        ["file", "{"],
+        ["root", "/app/webdist"],
+        ["}"],
+    ]
+    files = code(handle_block("handle @webFiles {"))
+    # The headers the api gave them: WhiteNoise's for a hashed name, Django's opener policy.
+    assert 'header Cache-Control "max-age=315360000, public, immutable"' in files
+    assert 'header Cross-Origin-Opener-Policy "same-origin"' in files
+    assert re.search(r"file_server \{\s*root /app/webdist\s*\}", files)
+    assert "browse" not in files
+    assert "to_api" not in files
+    # The image has the build there, and Django reads the same place.
+    dockerfile = (ONE.parent / "Dockerfile").read_text()
+    assert "WORKDIR /app\n" in dockerfile
+    assert "COPY --from=web /web/dist ./webdist" in dockerfile
+    # Django's own static files (the interactive docs of a developer) are used by nothing in
+    # production, and are as large: closed, so they are no second way to hold the api.
+    assert "respond 404" in handle_block("handle /static/* {")
 
 
 def test_a_slow_connection_ends_and_a_slow_phone_does_not() -> None:

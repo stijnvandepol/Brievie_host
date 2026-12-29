@@ -118,13 +118,41 @@
 		# this body only after it knows who sends it.
 		import to_api {args[0]} 0
 	}
+	# The web app's hashed files, by Caddy itself: Django would hold one of its few requests
+	# for as long as a client takes to read a script. Only where the web interface is open
+	# (BRIEVIE_WEB_ROUTES, which entry derives from BRIEVIE_PUBLIC_WEB: the api's own gate does
+	# not see these requests), and only a file that is there: the 404 for any other comes from
+	# the api, without the header that lets a browser keep it.
+	@webFiles {
+		method GET HEAD
+		path /assets/*
+		vars brievie_route {$BRIEVIE_WEB_ROUTES:private}
+		file {
+			root /app/webdist
+		}
+	}
+	handle @webFiles {
+		# As the api sent them (WhiteNoise, SECURE_CROSS_ORIGIN_OPENER_POLICY).
+		header Cache-Control "max-age=315360000, public, immutable"
+		header Cross-Origin-Opener-Policy "same-origin"
+		file_server {
+			root /app/webdist
+		}
+	}
+	# Django's own static files: large, open to anyone, and used by a developer's docs only.
+	handle /static/* {
+		respond 404
+	}
 	handle {
 		# Same limit as Django's DATA_UPLOAD_MAX_MEMORY_SIZE (BRIEVIE_MAX_BODY_BYTES).
 		request_body {
 			max_size {$BRIEVIE_MAX_BODY_BYTES}
 		}
-		# The whole body first, so a slow one holds no request of the api.
-		import to_api {args[0]} {$BRIEVIE_MAX_BODY_BYTES}
+		# The first 64 KiB before the api hears of it: an ordinary request is then complete, so
+		# a slow one holds nothing. Not more: this is memory for anyone who asks, times 250
+		# streams in one HTTP/2 connection (Caddy has no option to lower that number). A larger
+		# body passes on as it comes, under the idle time and the lowest rate above.
+		import to_api {args[0]} 65536
 	}
 
 	# Errors Caddy produces itself, in the API's error shape.

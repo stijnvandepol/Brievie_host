@@ -780,7 +780,7 @@ jobs:
           set -euo pipefail
           .github/scripts/routes-check.sh caddy
           .github/scripts/routes-check.sh listeners
-          .github/scripts/routes-check.sh slow
+          .github/scripts/routes-check.sh slow "$RUNNER_TEMP/jar"
           .github/scripts/routes-check.sh session "$RUNNER_TEMP/jar"
           .github/scripts/routes-check.sh isolation-one
       - name: The documents tree, and the database (no TCP, the socket for group db only, peer per uid, modes)
