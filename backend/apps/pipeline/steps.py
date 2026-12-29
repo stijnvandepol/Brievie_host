@@ -438,9 +438,10 @@ def _ask(
     when the last guard still finds something, nothing is sent (`blocked_by_guard`). The
     answer's tags are restored before the schema is checked. One send log row per request
     that left, with the preset, counts and notice of that request: `sent`, or `failed` when
-    no usable answer came (also for the first of two tries); the error is raised again for
-    the job. A letter kept before anything left gets one row with the reason; a second try
-    that may not go adds none, since the first row says the text did leave."""
+    no usable answer came (also for the first of two tries, and for a local service whose
+    address was refused: nothing left then, the letter's failure code says so); the error is
+    raised again for the job. A letter kept before anything left gets one row with the reason;
+    a second try that may not go adds none, since the first row says the text did leave."""
     outgoing: Outgoing | None = None
     left = False
     for _attempt in range(2):

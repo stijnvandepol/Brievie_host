@@ -2049,6 +2049,10 @@ msgstr "The sender"
 msgid "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN dat Brievie herkent, wordt vervangen."
 msgstr "The AI runs on your own network. Nothing goes to the internet: that AI reads the whole text, only a BSN that Brievie recognizes is replaced."
 
+#: src/routes/document.tsx
+msgid "De AI heeft deze brief niet gelezen: het adres van de AI ligt niet op je eigen netwerk. Er is niets verstuurd. Een beheerder kan bij AI het IP-adres van de AI invullen, zoals 192.168.1.20."
+msgstr "The AI did not read this letter: the address of the AI is not on your own network. Nothing was sent. An administrator can enter the IP address of the AI under AI, such as 192.168.1.20."
+
 #: src/components/ai-outgoing.tsx
 msgid "De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code."
 msgstr "The AI on your own network reads this text. Nothing goes to the internet. Only a BSN that Brievie recognizes is replaced by a code."

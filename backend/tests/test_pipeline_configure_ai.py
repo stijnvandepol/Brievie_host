@@ -48,8 +48,10 @@ def test_off_needs_no_key(ws_a: Workspace) -> None:
 
 
 def test_local_with_a_public_address_is_refused(ws_a: Workspace) -> None:
+    # A literal address is judged when it is saved. A name is saved and judged at every request
+    # (`apps.pipeline.own_network`): where it leads can change.
     with pytest.raises(CommandError, match="network"):
-        run("--workspace", str(ws_a.id), "--mode", "local", "--base-url", "https://example.com/v1",
+        run("--workspace", str(ws_a.id), "--mode", "local", "--base-url", "https://93.184.216.34/v1",
             "--model", "qwen")  # fmt: skip
 
 

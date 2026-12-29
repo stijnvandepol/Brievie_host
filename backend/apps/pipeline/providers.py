@@ -16,6 +16,10 @@ from apps.pipeline.choices import ExtractionRequest, choices_block
 from apps.pipeline.errors import PermanentError, PipelineError, RetryableError
 from apps.pipeline.schema import json_schema
 
+# Of an OpenAI-compatible service: the longest wait for a piece of the answer, and for the
+# whole call.
+READ_SECONDS = 60.0
+TOTAL_SECONDS = 120.0
 # More text than this is cut off (at a page boundary when possible).
 MAX_TEXT_CHARS = 30000
 # Claude may reason before it answers; the answer itself is a small JSON object.
@@ -23,6 +27,10 @@ _MAX_OUTPUT_TOKENS = 16000
 _PAGE_BREAK = "\f"
 # The SDK logs whole request bodies (the letter) at DEBUG; keep that out of every log.
 logging.getLogger("anthropic").setLevel(logging.WARNING)
+# Both clients log the whole address of every request at INFO: where the AI on the own network
+# is, and a password or key somebody put in it.
+for _client in ("httpx", "httpx2"):
+    logging.getLogger(_client).setLevel(logging.WARNING)
 _PROMPT = Path(__file__).parent / "prompts" / "extract_nl.txt"
 # The language of the generated text (the summary and each action's description) per
 # workspace setting `summary_language`: only these two places of the prompt change. The
@@ -133,8 +141,8 @@ class OpenAICompatibleProvider:
         base_url: str,
         api_key: str | None,
         model: str,
-        timeout: float = 60.0,
-        total_timeout: float = 120.0,
+        timeout: float = READ_SECONDS,
+        total_timeout: float = TOTAL_SECONDS,
         transport: httpx.BaseTransport | None = None,
         clock: Clock = time.monotonic,
     ) -> None:

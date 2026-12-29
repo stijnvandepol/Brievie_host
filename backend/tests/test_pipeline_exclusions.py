@@ -17,6 +17,7 @@ from apps.labels.models import Label
 from apps.pipeline import exclusions, plain_reading, settings_service
 from apps.pipeline.errors import PermanentError, RetryableError
 from apps.pipeline.models import AIRequestLog, AISettings
+from apps.pipeline.own_network import AddressRefusedError
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 from tests.documents_support import admin_of
@@ -127,6 +128,21 @@ def test_a_private_letter_is_read_by_a_local_service(ws_a: Workspace) -> None:
     assert read_by(ws_a, document) == {"local"}
     [row] = log(ws_a)
     assert (row.host, row.outcome, row.notice_version) == ("local", "sent", 0)
+
+
+def test_a_refused_address_fails_the_letter_and_is_logged_as_failed(ws_a: Workspace) -> None:
+    """A local service whose name leads off the own network was never connected to. The send
+    log has no outcome of its own for it: the letter's failure code says why."""
+    local(ws_a)
+    document = make_document(ws_a)
+    provider = FakeProvider(AddressRefusedError())
+    provider.name = "local"
+
+    with pytest.raises(PermanentError, match="ai_address_refused"):
+        run(ws_a, document, provider)
+
+    [row] = log(ws_a)
+    assert (row.host, row.outcome, row.notice_version) == ("local", "failed", 0)
 
 
 def test_local_needs_both_the_mode_and_the_provider(ws_a: Workspace) -> None:
