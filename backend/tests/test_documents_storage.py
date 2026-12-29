@@ -1,3 +1,4 @@
+import errno
 import os
 import stat
 from pathlib import Path
@@ -25,6 +26,102 @@ def test_write_leaves_no_temporary_file(tmp_path: Path) -> None:
     FileSystemStorage(tmp_path).write("ws/doc/1.page", b"x")
 
     assert [p.name for p in (tmp_path / "ws" / "doc").iterdir()] == ["1.page"]
+
+
+def _watch_disk(monkeypatch: pytest.MonkeyPatch, *, refuse: int | None = None) -> list[str]:
+    """What `write` syncs and renames, in order, by name (a temporary file as `temp`).
+    `refuse`: the error a directory's fsync gives, as on some network shares."""
+    steps: list[str] = []
+    real_fsync, real_replace, real_open = os.fsync, os.replace, os.open
+    names: dict[int, str] = {}
+
+    def opened(path: str | Path, flags: int, *mode: int) -> int:
+        descriptor = real_open(path, flags, *mode)
+        names[descriptor] = Path(path).name
+        return descriptor
+
+    def fsync(descriptor: int) -> None:
+        info = os.fstat(descriptor)
+        if stat.S_ISDIR(info.st_mode):
+            steps.append(f"fsync directory {names[descriptor]}")
+            if refuse is not None:
+                raise OSError(refuse, os.strerror(refuse))
+        else:
+            steps.append(f"fsync file of {info.st_size}")
+        real_fsync(descriptor)
+
+    def replace(source: str, target: Path) -> None:
+        steps.append(f"rename to {target.name}")
+        real_replace(source, target)
+
+    monkeypatch.setattr(os, "open", opened)
+    monkeypatch.setattr(os, "fsync", fsync)
+    monkeypatch.setattr(os, "replace", replace)
+    return steps
+
+
+@pytest.mark.parametrize("dir_mode", [None, 0o2770])
+def test_a_written_file_is_on_the_disk_before_the_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dir_mode: int | None
+) -> None:
+    """A power cut after "stored" must not leave an empty letter: the bytes first, then the
+    name, then every directory that got a new entry (a new letter has a new directory)."""
+    root = tmp_path / "root"
+    root.mkdir()
+    steps = _watch_disk(monkeypatch)
+    storage = FileSystemStorage(root, dir_mode=dir_mode)
+
+    storage.write("ws/doc/1.page", b"12345")
+
+    assert steps == [
+        "fsync file of 5",
+        "rename to 1.page",
+        "fsync directory doc",
+        "fsync directory ws",
+        "fsync directory root",
+    ]
+    steps.clear()
+    storage.write("ws/doc/2.page", b"123")
+    assert steps == ["fsync file of 3", "rename to 2.page", "fsync directory doc"]
+
+
+@pytest.mark.parametrize("refused", [errno.EINVAL, errno.ENOTSUP, errno.EACCES])
+def test_a_directory_that_cannot_be_synced_does_not_fail_the_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, refused: int
+) -> None:
+    steps = _watch_disk(monkeypatch, refuse=refused)
+
+    FileSystemStorage(tmp_path).write("ws/doc/1.page", b"x")
+
+    assert "fsync directory doc" in steps
+    assert (tmp_path / "ws" / "doc" / "1.page").read_bytes() == b"x"
+
+
+def test_a_disk_error_on_the_directory_fails_the_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Not a refusal: the disk is failing, so nobody may hear "stored"."""
+    steps = _watch_disk(monkeypatch, refuse=errno.EIO)
+
+    with pytest.raises(OSError, match="Input/output error") as raised:
+        FileSystemStorage(tmp_path).write("ws/doc/1.page", b"x")
+
+    assert raised.value.errno == errno.EIO
+    assert steps[-1] == "fsync directory doc"
+
+
+def test_a_file_that_cannot_be_synced_fails_the_write(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(descriptor: int) -> None:
+        raise OSError(errno.EIO, "disk error")
+
+    monkeypatch.setattr(os, "fsync", broken)
+
+    with pytest.raises(OSError, match="disk error"):
+        FileSystemStorage(tmp_path).write("ws/doc/1.page", b"x")
+
+    assert list((tmp_path / "ws" / "doc").iterdir()) == []
 
 
 def test_delete_of_a_missing_file_is_fine(tmp_path: Path) -> None:

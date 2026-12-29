@@ -5209,8 +5209,8 @@ msgid "Maak eerst een label."
 msgstr "Maak eerst een label."
 
 #: src/components/ai-send-log.tsx
-msgid "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."
-msgstr "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef."
+msgid "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef."
+msgstr "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef."
 
 #: src/components/ai-kept-panel.tsx
 msgid "Mag je een brief wijzigen? Dan zet je dit aan op de pagina van die brief. Wat al verstuurd is, haal je niet terug."

@@ -7550,6 +7550,29 @@ Supersedes: "the whole log is still theirs" (part A, above) and "the send log is
 - A rule "contains X, put on person Me" still lets an administrator read new letters of others that are
   not private. That is what the rule does, not the log.
 
+## 2026-12-28: a release only from a tested commit
+
+Found by the audit of 28 December. A tag on any commit was published, tested or not.
+
+- **`release.yml` asks for a green CI run of the tagged commit**, in job `check`, before anything is
+  built (`.github/scripts/release-tested.py`, `actions: read` on that job only), and the commit must
+  be on `main` or a `release/...` branch. `ci.yml` therefore also runs on a push to `release/**`.
+- **Only a push run counts.** A scheduled run and one by hand skip the jobs that judge the code and
+  are green all the same; a pull request's run tests the merge with its base.
+- **It waits for a run that still goes** (45 minutes), since the PostgreSQL bot tags right after its
+  merge. Not chosen: failing at once (every bot release would need a hand).
+- **A script of its own**, not a rule of `release-check.py`: that one also runs without a token
+  (before a tag, in the bot's `tag` job, in the tests), and needs no flag to skip this.
+- **The bot's branch `release/postgres-patch` is left out** of both: its pull request runs CI, and
+  its release comes from `main`.
+- **`setup-node` in `ci.yml` keeps no cache.** With a release branch as trigger zizmor reports it
+  (cache poisoning). So the `web` job takes no packages from an earlier run; its cost is a download
+  per run. This holds for `web` only: `setup-uv` in the other jobs keeps its default cache.
+- **It guards against mistakes, not against somebody with push rights.** They can push a
+  `release/x` branch with a `ci.yml` of their own, or tag a commit from before this gate, whose
+  `release.yml` does not ask. Rulesets close that, in the owner's GitHub settings: one on the tags
+  `v*` (SELFHOST section 26, step 4) and one on the branches `release/**`.
+
 ## 2026-12-29: the API is compared with release 0.10.2 too, with three named exceptions
 
 - `openapi_0_10_2.json` joins the snapshots of the contract test (178 operations; 1b and 1c cover

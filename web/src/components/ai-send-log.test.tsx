@@ -202,6 +202,12 @@ describe("4. Wat is er verstuurd?", () => {
     expect(
       screen.getByText(/^Elke keer dat Brievie een brief naar een AI stuurde of hem juist tegen/),
     ).toHaveTextContent("Probeert Brievie het opnieuw, dan staat dezelfde brief er vaker.");
+    // The log can also look empty because the server left rows out.
+    expect(
+      screen.getByText(
+        "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef.",
+      ),
+    ).toBeVisible();
     expect(screen.queryByRole("button", { name: "Meer laden" })).not.toBeInTheDocument();
   });
 
@@ -233,7 +239,7 @@ describe("4. Wat is er verstuurd?", () => {
     expect(await within(block).findByText("Niet verstuurd: keuze van de werkruimte")).toBeVisible();
     expect(
       within(block).getByText(
-        "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef.",
+        "Mag je een brief niet zien, of staat hij in de prullenbak? Dan staat hier niet dat hij thuisbleef.",
       ),
     ).toBeVisible();
   });

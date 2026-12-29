@@ -96,11 +96,6 @@ de AI op pauze.
 
 ### Opgelost
 
-- **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Een beheerder kon
-  een label op "Nooit naar AI" zetten en een regel maken die het geeft bij een woord of afzender. In
-  het logboek stond dan welke brieven thuisbleven, ook brieven die de beheerder niet mag zien. Dit kon
-  in 0.10.0, 0.10.1 en 0.10.2. Dat een brief niet verstuurd is, staat er nu alleen nog voor een beheerder die
-  de brief mag zien. Wat wel verstuurd is, ziet elke beheerder nog steeds.
 - **Geen afzender of naam meer in de titel van het tabblad.** Een browser bewaart die titel in de
   geschiedenis, ook nadat je bent uitgelogd. Bij een brief staat er nu "Brief", bij een eigen document
   "Document" en bij een persoon "Persoon". Op de pagina zelf zie je de afzender of naam nog wel. Titels
@@ -135,10 +130,41 @@ de AI op pauze.
   dat ook in het log.
 - **Je bestanden gaan niet meer mee onder de naam van iemand anders.** Voegde je veel bestanden
   tegelijk toe en logde iemand anders intussen in dezelfde browser in? Dan werden de bestanden die nog
-  wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.2 en eerder. Nu kijkt Brievie
+  wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.3 en eerder. Nu kijkt Brievie
   voor elk bestand wie er is ingelogd, en stopt als jij dat niet meer bent. Stopte het uploaden
   omdat je sessie eindigde? Dan zie je hoeveel bestanden je opnieuw moet kiezen, ook als je daarna in
   hetzelfde tabblad opnieuw inlogt. Iemand anders ziet dat niet.
+
+## [0.10.3] - 2026-12-29
+
+Een lek in het verzendlogboek van de AI is gedicht. Gebruik je AI met meer mensen? Werk dan snel bij.
+Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
+
+### Beveiliging
+
+- **Het verzendlogboek AI verraadt niet meer wat er in verborgen brieven staat.** Dit kon in 0.10.0,
+  0.10.1 en 0.10.2, alleen als AI aanstond. Een beheerder zag in het logboek ook dat een brief
+  thuisbleef die hij niet mag zien, zoals een privébrief of post van een collega: wanneer dat was en
+  waarom. De tekst stond er niet. Maar een beheerder kon een label op "Nooit naar AI" zetten en een
+  regel maken die het geeft bij een woord of afzender. Het logboek liet dan zien in welke nieuwe
+  brieven dat woord stond. Nu ziet een beheerder alleen nog dat een brief niet verstuurd is als hij
+  die brief mag zien. Staat een brief in de prullenbak of is hij gewist, dan staat het er voor
+  niemand meer. Wat wel verstuurd is, ziet elke beheerder nog steeds. Werk bij naar 0.10.3; meer
+  hoef je niet te doen. Het geldt dan ook voor wat er al in het logboek stond.
+
+### Opgelost
+
+- **Een nieuwe brief is na een stroomstoring niet leeg.** Viel de stroom uit vlak na het opslaan, dan
+  kon een pagina leeg zijn terwijl Brievie al had gezegd dat hij bewaard was. Brievie wacht nu tot de
+  pagina echt op de schijf staat.
+
+### Gewijzigd
+
+- **Uitleg over nieuwe versies.** In `docs/SELFHOST.md` stond dat Brievie een nieuwere versie meldt.
+  Dat klopte niet: Brievie zoekt nooit zelf naar een nieuwe versie. Er staat nu hoe je bericht krijgt
+  via GitHub.
+- **Uitleg over koppelingen.** `docs/PRIVACY.md` zegt nu wat er naar Paperless en naar een webhook
+  gaat. Naar Paperless gaat het hele bestand van de brief, dus ook een BSN dat op de pagina staat.
 
 ## [0.10.2] - 2026-12-27
 
