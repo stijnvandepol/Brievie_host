@@ -461,8 +461,10 @@ confirm them by itself. That is automated processing without a person in between
   (`BRIEVIE_AI_AUTOPILOT_ALLOWED=false`, see SELFHOST).
 - **What the guard rails check.** A letter is confirmed only when the sender, the date
   and every deadline the AI gives are literally in the letter (with enough certainty), and
-  a letter that names a term (or an invoice due date) is left for a person unless every
-  action (every payment) has a date. A rule's proposal to put a person on a letter is
+  at least one task has a date: a letter that asks nothing, or whose tasks have no date,
+  always waits for a person. A letter that names a term also waits unless that term is the
+  date of a task and every task has a date; one with an invoice due date unless every
+  payment has a date. A rule's proposal to put a person on a letter is
   never applied. A rule's label only when the rule holds on what is settled (its words
   in the letterhead, a sender or type a person confirmed, labels and persons already on
   the letter), or when the AI picked the same label with a confidence of 0.800 or more;

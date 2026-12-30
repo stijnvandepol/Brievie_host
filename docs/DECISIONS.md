@@ -7729,3 +7729,72 @@ Supersedes: "resolving AI hosts ... before each call" (content L2, 2026-11-20) f
   appear there, so it is updated without waiting for one.
 - Supersedes "a bump does not fix them; the pin stays" (2026-12-16): still true for those five, but
   the bump does fix the other 25.
+## 2026-12-28: The autopilot confirms only when every term is a task
+
+An audit ran ordinary sentences through `decide_confirmation`: "zes weken de tijd", "binnen 48 uur",
+"voor eind december" and an appointment on a date were confirmed, and a second term beside a payment
+was lost. The notice already promised that such a letter waits; its text and version stay. (The
+entry of 2026-12-30 below adds the hard rule, and with it a sentence to the notice.)
+
+- **Every term must be the deadline of a task** (`autopilot._leaves_a_term`), instead of counting terms
+  against tasks: a count passes two tasks on the first day while the second term is lost, and counts a
+  day named twice as two. A term without a printed day ("binnen 14 dagen") always stops the letter, as
+  a task's deadline is always a printed date.
+- **Any day in the future** stops a letter without actions or with an action without a deadline. Beside
+  dated tasks only it must be a term: a day after a term word, or any day in a letter that names an
+  appointment. "Per 1 januari wijzigt ons tarief" beside a dated payment does not stop it.
+- **A date without a year** that passed at most 120 days ago is that day ("uw brief van 2 november");
+  any other is read as the next one, except after "uw brief van" and the like: that day was.
+- **A term counts from the letter's date**, not from today: a letter that waited may hold one that has
+  passed. On the letter's own date the term word must stand on the same line, as in a table that date
+  often comes right under "Vervaldatum". A table read as one line ("Factuurdatum Vervaldatum 3 november")
+  cannot be told from a term and waits.
+- **A day that does not exist** ("vóór 31 november") after a term word is a term no task has: a misread.
+- **A hyphen at the end of a line** may break a word ("bin-/nen") or not ("Let op-/binnen 14 dagen"). The
+  letter is read both ways, and a term in either counts.
+- **`term_phrase` quotes the new terms too** ("Datum nodig"), not a demand to act at once or an
+  appointment: those hold no date to fill in. "Over twee weken" and "voor vrijdag" only when the letter
+  names no other term, and "t/m vrijdag" or "termijnbedrag" only when there is nothing else at all.
+- **Known costs.** These wait now, also with a correctly dated payment: an invoice that says "binnen 14
+  dagen" beside its printed due date or has a period "t/m" a day ahead, "over 12 maanden", "u heeft 2
+  jaar garantie", "al 25 jaar voor u", "zo snel mogelijk" about the sender, and "vandaag", "morgen",
+  "volgende week" or a part of a weekday ("dinsdagavond") in any sentence. A weekday with a day and no
+  year after a term word ("uiterlijk dinsdag 1-12") waits too, also when the payment is due that very
+  day. Without a dated task also "bel voor een afspraak" and a day ahead that asks nothing.
+- **Known misses.** Of 128 hard sentences written to break it, 36 still confirm without a task and 59 beside
+  a dated payment (97 and 128 before). By class:
+  - a bare period: "ligt zes weken ter inzage", "de opzegtijd is een maand", "na acht weken verhoogd";
+  - an event instead of a day: "voor de kerstvakantie", "voor de ingangsdatum", "tot het nieuwe jaar";
+  - a bare weekday or count: "kom maandag", "for Friday", "by Friday, 5 pm", "na 14 dagen";
+  - vague words: "tijdig", "eerstdaags", "binnen korte tijd", "betaal nu";
+  - a form of a date that is not read: "15/1", "uiterlijk 18.12", "uiterlijk vr. 18e", "Vr. dec 18", "Friday, 18e", "15-01 09:45", "geldig tot 01/2027", "de vijftiende
+    januari", "in januari";
+  - damage by OCR: "b1nnen", "binnen14", "15 januarl", "15-O1-2027", and a word broken by a soft hyphen or U+2010;
+  - beside a dated payment also every day ahead without a term word ("wij schrijven het rond 28 november
+    af", "verwacht op 15 januari"), and two duties on one day of which the AI found one.
+
+## 2026-12-30: The autopilot never confirms a letter without a dated task
+
+The owner chose the hard rule: **a letter without at least one task that has a deadline is never
+confirmed by the autopilot** (`autopilot.decide_confirmation`). It comes on top of the term patterns of
+2026-12-28, which stay as they are, and of every other rail.
+
+- **Why.** With the patterns alone, 36 of the 128 hard sentences still confirmed with no task, or with
+  one without a date: the letter then shows as handled and nobody sees the term. More patterns do not
+  end that; asking for a dated task does.
+- **Measured.** Those 36 sentences are in the tests now (`UNREAD_TERMS`), each without a task and with an
+  undated one: none confirms (`test_a_term_no_pattern_reads_never_confirms_without_a_dated_task`).
+- **What it does not solve.** Beside a dated task the known misses of 2026-12-28 remain: the 59 of 128
+  beside a dated payment were not touched and not measured again.
+- **Also not solved: the rule asks for a date, not for the right one.** A task whose deadline the AI
+  read from an unrelated date in the letter meets it. Found in review (2026-12-30), both confirmed
+  before this change too: a task dated on the letter's own date ("Datum 14 november 2026") beside
+  "Het plan ligt zes weken ter inzage" on a letter read that same day, and a task on "Per 1 januari 2027
+  wijzigt ons tarief" beside "Opzeggen kan nog tot het nieuwe jaar". Not in a test yet.
+- **Cost, accepted.** A letter that only informs, and a letter whose only tasks have no date, always wait
+  for a person, also when they name no term at all
+  (`test_a_letter_without_a_dated_task_waits_also_when_it_names_no_term`).
+- **The notice** says it in one sentence. `AUTOPILOT_NOTICE_VERSION` stays 3: the autopilot does less
+  than what was agreed to, not more, so nobody has to agree again.
+- **`_leaves_a_term` keeps its check for a letter without tasks.** It cannot be reached now, but
+  without it the function would skip its strictest check for such a letter.

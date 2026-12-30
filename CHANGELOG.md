@@ -96,6 +96,15 @@ de AI op pauze.
 
 ### Opgelost
 
+- **"Brieven zelf bevestigen" miste gewone termijnen.** Stond er "zes weken de tijd", "binnen 48 uur",
+  "per omgaande", "voor eind december" of een afspraak op een datum in een brief? Dan kon Brievie de
+  brief toch zelf bevestigen. Zonder taak stond hij daarna op "Afgehandeld". Ook een tweede termijn naast
+  een betaling kon wegvallen. Nu laat Brievie zo'n brief voor jou staan. En een
+  brief zonder een taak met een datum bevestigt Brievie nooit meer zelf, ook niet als er geen termijn
+  in staat. Een brief die alleen iets meldt, wacht dus altijd op jou. Er blijven meer brieven staan om
+  te controleren. De uitleg bij de autopilot zegt dit nu ook; je hoeft niet opnieuw akkoord te geven.
+  Bij een taak zonder datum zie je ook vaker "Datum nodig". Brieven die al bevestigd zijn, veranderen
+  niet. Gebruik je dit? Kijk dan brieven met "Automatisch door AI" nog eens na.
 - **Geen afzender of naam meer in de titel van het tabblad.** Een browser bewaart die titel in de
   geschiedenis, ook nadat je bent uitgelogd. Bij een brief staat er nu "Brief", bij een eigen document
   "Document" en bij een persoon "Persoon". Op de pagina zelf zie je de afzender of naam nog wel. Titels

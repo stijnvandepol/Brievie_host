@@ -206,8 +206,12 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   failed; no confirm when applying failed; no confirm while the letter has an open
   duplicate pair (`duplicates.has_open_pair`) or the duplicate check failed.
 - `apps.pipeline.autopilot.decide_confirmation` and `mentions_term` stay pure: no database.
-  `mentions_term` blocks rather than guesses (linear-time regexes): a letter that names a term
-  stays a proposal unless it has actions and every one has a deadline. An invoice due date
+  `mentions_term` blocks rather than guesses (linear-time regexes). A letter without at least
+  one task that has a deadline is never confirmed (the hard rule). A letter is confirmed
+  only when every term it names is the deadline of a task (`_leaves_a_term`): a term without
+  a printed day ("binnen 14 dagen", "per omgaande") always stops it, a term with a day needs
+  a task on that day, and a letter with an action without a deadline may name no term, no
+  appointment and no other day in the future. An invoice due date
   needs a payment action, and every payment a deadline.
 - The autopilot applies `ai` picks from `AUTO_APPLY_FROM`, `name_match` picks from
   `PRESELECT_FROM`, and a rule's label proposal (history origin `rule_autopilot`) only

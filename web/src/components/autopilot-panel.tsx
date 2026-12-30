@@ -184,7 +184,7 @@ function Switches({
     );
   };
   const words = formatList(needs.map(taskWord));
-  const confirmHint = t`Brievie bevestigt een brief zelf als alles in de brief duidelijk te lezen is. Anders blijft hij staan om te controleren.`;
+  const confirmHint = t`Brievie bevestigt een brief zelf als alles duidelijk te lezen is en er een taak met een datum in staat. Anders blijft hij staan om te controleren.`;
   const outdated = autopilot.allowed && (autopilot.notice_outdated ?? false);
   return (
     <div ref={place} tabIndex={-1} className="ai-toggles">
