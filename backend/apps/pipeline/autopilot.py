@@ -727,6 +727,10 @@ def decide_confirmation(
 ) -> ConfirmIn | None:
     """The review to confirm on its own, or None when any guard rail fails (design (b)).
 
+    The hard rule: without at least one task that has a deadline a person looks, whatever
+    the letter says. The term patterns miss ordinary sentences, and a letter confirmed
+    without a dated task would show as handled. The other rails come on top.
+
     Pure: no database. The open-proposal rail is the caller's. Only values with a source
     in the letter count as a signal; a generated value (type, summary, description) always
     carries 0.500 and is never judged by its confidence.
@@ -753,6 +757,8 @@ def decide_confirmation(
         if task is None:
             return None
         tasks.append(task)
+    if all(task.deadline is None for task in tasks):
+        return None  # the hard rule; also without any task
     if any(_leaves_a_term(reading, tasks, today, day) for reading in _readings(text)):
         return None
     # The invoice names a due date (any confidence): there must be a payment, and every
@@ -783,8 +789,9 @@ def _leaves_a_term(text: str, tasks: Sequence[TaskIn], today: date, letter_date:
       many tasks have a date.
     - A term with a day must be the deadline of a task. So the same day named twice is one
       term, and a second day needs a second task.
-    - Without tasks, or with a task without a date, any other sign counts too: a term word,
-      an appointment, or a day in the future (the model may have missed what it is for).
+    - With a task without a date, any other sign counts too: a term word, an appointment, or
+      a day in the future (the model may have missed what it is for). So it would without
+      tasks, but `decide_confirmation` refuses such a letter before it asks.
     """
     if _names_open_term(text):
         return True

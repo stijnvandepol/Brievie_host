@@ -208,6 +208,25 @@ def test_the_rules_of_trigger_confirmed_run(ws_a: Workspace) -> None:
         assert DocumentLabel.objects.filter(document=document, label=label).exists()
 
 
+@pytest.mark.parametrize("deadline", [None, {"waarde": None, "bron": None, "zekerheid": 0.0}])
+def test_a_letter_without_a_dated_task_waits_for_a_person(
+    ws_a: Workspace, deadline: dict[str, object] | None
+) -> None:
+    """No task at all, or one without a date, in a letter that names no term (2026-12-30)."""
+    switch_on(ws_a)
+    text = "Belastingdienst\nDatum 3 november 2026\nUw aanslag is vastgesteld."
+    task = {"type": "betalen", "omschrijving": "Betaal de aanslag", "deadline": deadline}
+    document = new_document(ws_a, text)
+
+    run(ws_a, document, Answering({**ANSWER, "acties": [task] if deadline else []}))
+
+    waiting = stored(ws_a, document)
+    assert (waiting.status, waiting.confirmed_by_ai) == (Document.Status.NEEDS_REVIEW, False)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert set(waiting.extractions.values_list("provider", flat=True)) == {"fake"}
+        assert not Task.objects.filter(document=document).exists()
+
+
 def test_a_failing_rail_leaves_the_letter_for_review_with_its_proposals(ws_a: Workspace) -> None:
     switch_on(ws_a)
     answer = copy.deepcopy(ANSWER)
@@ -841,10 +860,8 @@ def _set_task(workspace: Workspace, task: str, on: bool) -> None:
 class _SwitchedOnMeanwhile(Answering):
     """While the service reads, an administrator switches the task and confirming on."""
 
-    def __init__(
-        self, workspace: Workspace, task: str, answer: dict[str, object] | None = None
-    ) -> None:
-        super().__init__(answer)
+    def __init__(self, workspace: Workspace, task: str) -> None:
+        super().__init__()
         self.workspace = workspace
         self.task = task
         self.asked: list[frozenset[str]] = []
@@ -880,20 +897,17 @@ def test_a_letter_asked_without_a_task_is_never_confirmed(
     assert done.status == (Document.Status.NEEDS_REVIEW if was_off else Document.Status.DONE)
 
 
-# Names no term: nothing in the letter itself says that the AI may have missed a task.
-NO_TERM = "Belastingdienst\nDatum 3 november 2026\nUw aanslag is vastgesteld."
-
-
 @pytest.mark.parametrize("was_off", [True, False])
-def test_a_letter_without_a_term_asked_without_actions_is_never_confirmed(
+def test_a_letter_asked_without_actions_is_never_confirmed(
     ws_a: Workspace, was_off: bool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """An answer without tasks looks complete here; only the request tells that nobody asked."""
+    """The same letter and the same answer with a dated task: only the request differs, and the
+    log says that nobody asked."""
     switch_on(ws_a)
     if was_off:
         _set_task(ws_a, "actions", False)
-    document = new_document(ws_a, NO_TERM)
-    provider = _SwitchedOnMeanwhile(ws_a, "actions", {**ANSWER, "acties": []})
+    document = new_document(ws_a)
+    provider = _SwitchedOnMeanwhile(ws_a, "actions")
 
     with caplog.at_level(logging.INFO):
         run(ws_a, document, provider)

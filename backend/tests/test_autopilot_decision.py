@@ -75,6 +75,31 @@ def set_(key: str, value: object) -> Change:
     return change
 
 
+HEAD = "Belastingdienst\nDatum 3 november 2026\n"
+# A letter that prints the day of the task without any word of a term.
+BOOKED = HEAD + "Wij schrijven het bedrag af op 1 december 2026.\n"
+
+
+def _no_actions(raw: dict[str, object]) -> None:
+    raw["acties"] = []
+
+
+def _undated(raw: dict[str, object]) -> None:
+    action(raw)["deadline"] = dict(NO_DEADLINE)
+
+
+def _second_undated(raw: dict[str, object]) -> None:
+    """For `BOOKED`: the payment on 1 December, and a task without a date. The strictest
+    term rail holds then (any sign of a term counts), and the hard rule does not stop it."""
+    deadline_of(raw).update(bron="1 december 2026")
+    second = {
+        "type": "reageren",
+        "omschrijving": "Stuur het formulier terug",
+        "deadline": dict(NO_DEADLINE),
+    }
+    raw["acties"] = [action(raw), second]
+
+
 def test_the_baseline_confirms_with_what_the_letter_says() -> None:
     data = build()
 
@@ -215,24 +240,40 @@ def test_a_deadline_value_that_does_not_parse_stays_a_proposal() -> None:
     assert build(lambda raw: deadline_of(raw).update(waarde="1 december")) is None
 
 
-def test_an_action_without_a_deadline_is_confirmed_as_manual() -> None:
+def test_a_letter_whose_only_action_has_no_deadline_stays_a_proposal() -> None:
+    # The hard rule (2026-12-30): not one task has a date, and the letter names no term.
     def change(raw: dict[str, object]) -> None:
         action(raw)["deadline"] = dict(NO_DEADLINE)
 
     text = "Belastingdienst\nDatum 3 november 2026\nUw aanslag is vastgesteld."
-    data = build(change, text=text)
+    assert build(change, text=text) is None
+
+
+def test_two_actions_without_a_deadline_stay_a_proposal() -> None:
+    def change(raw: dict[str, object]) -> None:
+        action(raw)["deadline"] = dict(NO_DEADLINE)
+        raw["acties"] = [action(raw), copy.deepcopy(action(raw))]
+
+    text = "Belastingdienst\nDatum 3 november 2026\nUw aanslag is vastgesteld."
+    assert build(change, text=text) is None
+
+
+def test_an_action_without_a_deadline_beside_a_dated_one_is_confirmed_as_manual() -> None:
+    data = build(_second_undated, text=BOOKED)
 
     assert data is not None
-    (task,) = data.tasks
-    assert (task.deadline, task.deadline_source, task.deadline_quote) == (None, "manual", "")
+    dated, undated = data.tasks
+    assert (dated.deadline, dated.deadline_source) == (date(2026, 12, 1), "in_document")
+    assert (undated.deadline, undated.deadline_source, undated.deadline_quote) == (
+        None,
+        "manual",
+        "",
+    )
 
 
 def test_an_action_without_a_deadline_while_the_letter_names_a_term_stays_a_proposal() -> None:
-    def change(raw: dict[str, object]) -> None:
-        action(raw)["deadline"] = dict(NO_DEADLINE)
-
-    text = "Belastingdienst\nDatum 3 november 2026\nBetaal binnen 14 dagen na dagtekening."
-    assert build(change, text=text) is None
+    # Beside a dated task: the letter confirms without its last sentence (the test above).
+    assert build(_second_undated, text=BOOKED + "Betaal binnen 14 dagen na dagtekening.") is None
 
 
 def test_zero_actions_stay_a_proposal_when_the_letter_names_a_term() -> None:
@@ -244,12 +285,10 @@ def test_zero_actions_stay_a_proposal_when_the_letter_names_a_term() -> None:
     assert build(set_("acties", []), text=text) is None
 
 
-def test_zero_actions_confirm_when_the_letter_names_no_term() -> None:
+def test_zero_actions_stay_a_proposal_when_the_letter_names_no_term() -> None:
+    # The hard rule (2026-12-30): without a task with a date a person looks, always.
     text = "Belastingdienst\nDatum 3 november 2026\nDeze brief is alleen ter informatie."
-    data = build(set_("acties", []), text=text)
-
-    assert data is not None
-    assert data.tasks == []
+    assert build(set_("acties", []), text=text) is None
 
 
 def test_every_action_with_a_deadline_passes_while_the_letter_names_a_term() -> None:
@@ -461,50 +500,38 @@ def test_mentions_term_ignores_ordinary_words(phrase: str) -> None:
     assert mentions_term(phrase) is False
 
 
-HEAD = "Belastingdienst\nDatum 3 november 2026\n"
-
-
-def _no_actions(raw: dict[str, object]) -> None:
-    raw["acties"] = []
-
-
-def _undated(raw: dict[str, object]) -> None:
-    action(raw)["deadline"] = dict(NO_DEADLINE)
-
-
 def _pays_15_january(raw: dict[str, object]) -> None:
     deadline_of(raw).update(waarde="2027-01-15", bron="uiterlijk 15 januari 2027")
 
 
-# Sentences of the audit of 28 December 2026 and their neighbours. The AI found no task, one
-# without a date, or only the payment: a confirm would show the letter as "Afgehandeld" or
-# lose the second term.
+# Sentences of the audit of 28 December 2026 and their neighbours. The AI found only the
+# payment, or that and a task without a date: a confirm would lose the term. Every letter has
+# a dated task, so the term is what stops it and not the hard rule.
 @pytest.mark.parametrize(
     ("change", "sentence"),
     [
-        (_no_actions, "U moet op 15 januari 2027 om 10.00 uur op het spreekuur zijn."),
-        (_no_actions, "U heeft zes weken de tijd om te reageren op dit voorstel."),
-        (_no_actions, "Stuur het formulier per omgaande terug."),
-        (_no_actions, "Reageer binnen 48 uur."),
-        (_no_actions, "Betaal binnen de 14 dagen."),
-        (_no_actions, "Betaal binnen maximaal 14 dagen."),
-        (_no_actions, "Over 14 dagen halen wij de container op."),
-        (_no_actions, "De zitting is op 14 januari."),
-        (_no_actions, "Betaal voor de 15e van de maand."),
-        (_undated, "Betaal voor eind december."),
+        (_second_undated, "U moet op 15 januari 2027 om 10.00 uur op het spreekuur zijn."),
+        (_second_undated, "U heeft zes weken de tijd om te reageren op dit voorstel."),
+        (_second_undated, "Stuur het formulier per omgaande terug."),
+        (_second_undated, "Reageer binnen 48 uur."),
+        (_second_undated, "Betaal binnen de 14 dagen."),
+        (_second_undated, "Betaal binnen maximaal 14 dagen."),
+        (_second_undated, "Over 14 dagen halen wij de container op."),
+        (_second_undated, "De zitting is op 14 januari."),
+        (_second_undated, "Betaal voor de 15e van de maand."),
+        (_second_undated, "Betaal voor eind december."),
         (
             _pays_15_january,
             "Betaal uiterlijk 15 januari 2027. Stuur het formulier terug binnen 14 dagen.",
         ),
         # A day ahead without any word of a term, in every way a letter prints it.
-        (_no_actions, "Wij verwachten u op 20 december 2026."),
-        (_no_actions, "Wij verwachten u op 20 december."),
-        (_no_actions, "Wij verwachten u op 20-12-2026."),
-        (_no_actions, "Wij verwachten u op 20/12/26."),
-        (_no_actions, "Wij verwachten u op 2026-12-20."),
-        (_no_actions, "We expect you on December 20, 2026."),
-        (_no_actions, "We expect you on 20th December 2026."),
-        (_undated, "Wij verwachten u op 20 december 2026."),
+        (_second_undated, "Wij verwachten u op 20 december 2026."),
+        (_second_undated, "Wij verwachten u op 20 december."),
+        (_second_undated, "Wij verwachten u op 20-12-2026."),
+        (_second_undated, "Wij verwachten u op 20/12/26."),
+        (_second_undated, "Wij verwachten u op 2026-12-20."),
+        (_second_undated, "We expect you on December 20, 2026."),
+        (_second_undated, "We expect you on 20th December 2026."),
         # A second term beside the payment of 1 December, with a day of its own.
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk op 15 december 2026."),
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk op 15 december."),
@@ -532,8 +559,8 @@ def _pays_15_january(raw: dict[str, object]) -> None:
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 10 november."),
         (None, "Betaal vóór 1 december 2026. Reageer vóór 10-11."),
         # A weekday and a day in a form that is not read as a date.
-        (_no_actions, "Reageer vóór aanstaande vrijdag 18/12."),
-        (_no_actions, "Please reply by Friday the 18th."),
+        (_second_undated, "Reageer vóór aanstaande vrijdag 18/12."),
+        (_second_undated, "Please reply by Friday the 18th."),
         (None, "Betaal vóór 1 december 2026. Reageer vóór vrijdag 18-12."),
         (None, "Betaal vóór 1 december 2026. Reageer vóór volgende vrijdag 18 december 2026."),
         (None, "Betaal vóór 1 december 2026. Please reply by Friday, Dec 18."),
@@ -549,9 +576,9 @@ def _pays_15_january(raw: dict[str, object]) -> None:
         # A count right behind a date.
         (None, "Factuur van 3.11.2026.14 dagen netto. Betaal vóór 1 december 2026."),
         # A hyphen that ends a line without breaking a word.
-        (_no_actions, "Let op-\nbinnen 14 dagen reageren."),
-        (_no_actions, "Let op-\nover 14 dagen sluiten wij af."),
-        (_no_actions, "Let op-\nby Friday reply."),
+        (_second_undated, "Let op-\nbinnen 14 dagen reageren."),
+        (_second_undated, "Let op-\nover 14 dagen sluiten wij af."),
+        (_second_undated, "Let op-\nby Friday reply."),
         (None, "Betaal vóór 1 december 2026. Let op-\nvóór 18 december 2026 reageren."),
         # More that may stand between the term word and its day.
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk vr. 18 december 2026."),
@@ -565,25 +592,25 @@ def _pays_15_january(raw: dict[str, object]) -> None:
         (None, "Factuurdatum Vervaldatum 3 november 2026. Betaal vóór 1 december 2026."),
         # A letter that is no "i" or "s" in a month name.
         (None, "Betaal vóór 1 december 2026. Reageer uiterlijk 15 apr\u0131l 2027."),
-        (_no_actions, "Wij verwachten u op 15 augu\u017ftus 2027."),
-        (_no_actions, "Wij verwachten u op 15 APR\u0130L 2027."),
+        (_second_undated, "Wij verwachten u op 15 augu\u017ftus 2027."),
+        (_second_undated, "Wij verwachten u op 15 APR\u0130L 2027."),
     ],
 )
 def test_a_term_that_is_no_task_keeps_the_letter_a_proposal(
     change: Change | None, sentence: str
 ) -> None:
-    assert build(change, text=HEAD + sentence) is None
+    assert build(change, text=BOOKED + sentence) is None
 
 
 @pytest.mark.parametrize(
     ("change", "sentence"),
     [
-        (_no_actions, "Deze brief is alleen ter informatie. U hoeft niets te doen."),
-        (_no_actions, "Dit is het antwoord op uw brief van 2 november."),
-        (_no_actions, "Dit is het antwoord op uw brief van 2 november 2026."),
-        (_no_actions, "Wij zijn verhuisd op 01-10-2026."),
-        (_no_actions, "Datum: 14 november 2026"),
-        (_undated, "Wij ontvangen graag uw rekeningnummer."),
+        (_second_undated, "Deze brief is alleen ter informatie. U hoeft niets te doen."),
+        (_second_undated, "Dit is het antwoord op uw brief van 2 november."),
+        (_second_undated, "Dit is het antwoord op uw brief van 2 november 2026."),
+        (_second_undated, "Wij zijn verhuisd op 01-10-2026."),
+        (_second_undated, "Datum: 14 november 2026"),
+        (_second_undated, "Wij ontvangen graag uw rekeningnummer."),
         (None, "Betaal vóór 1 december 2026."),
         # The same day named more than once is one term.
         (None, "Betaal vóór 1 december 2026. Uiterste betaaldatum: 01-12-2026."),
@@ -602,19 +629,85 @@ def test_a_term_that_is_no_task_keeps_the_letter_a_proposal(
         # A range is no date.
         (None, "Betaal vóór 1 december 2026. De zaal is voor 12-14 personen."),
         # Opening hours.
-        (_no_actions, "Donderdagavond langer open, ook zonder rij."),
-        (_no_actions, "Donderdagavond zijn wij langer open."),
+        (_second_undated, "Donderdagavond langer open, ook zonder rij."),
+        (_second_undated, "Donderdagavond zijn wij langer open."),
         (None, "Betaal vóór 1 december 2026. Open: maandag 9.00 uur tot 17.00 uur."),
         # A date without a year in a reference is never ahead, however long ago it was.
-        (_no_actions, "Dit is het antwoord op uw aanvraag van 12 juni."),
-        (_no_actions, "Dit is het antwoord op uw brief van 12 maart."),
-        (_no_actions, "Bedankt voor uw schrijven van 5 mei en uw bericht van 6 mei."),
+        (_second_undated, "Dit is het antwoord op uw aanvraag van 12 juni."),
+        (_second_undated, "Dit is het antwoord op uw brief van 12 maart."),
+        (_second_undated, "Bedankt voor uw schrijven van 5 mei en uw bericht van 6 mei."),
         # An appointment that has been, and the date of the letter itself.
         (None, "Datum: 14 november 2026. Afspraak: 2 november. Betaal vóór 1 december 2026."),
     ],
 )
 def test_a_letter_without_a_loose_term_still_confirms(change: Change | None, sentence: str) -> None:
-    assert build(change, text=HEAD + sentence) is not None
+    assert build(change, text=BOOKED + sentence) is not None
+
+
+# The sentences of the attack on the term patterns (128, 2026-12-28) that no pattern reads:
+# each names a term, and with the patterns alone each was confirmed without a dated task.
+UNREAD_TERMS = (
+    "Uw bezwaarschrift moet voor het verstrijken van zes weken bij ons binnen zijn.",
+    "Betaalt u niet op tijd, dan wordt de boete na acht weken verhoogd.",
+    "Het plan ligt zes weken ter inzage.",
+    "Opzeggen kan nog tot het nieuwe jaar.",
+    "Zeg voor de jaarwisseling op als u wilt overstappen.",
+    "U krijgt een laatste kans van 14 dagen.",
+    "Betaal nu.",
+    "Wij verwachten uw betaling eerstdaags.",
+    "Betaal b1nnen 14 dagen.",
+    "Betaal binnen l4 dagen.",
+    "Betaal binnen14 dagen.",
+    "Wij komen op 15/1 bij u langs om beslag te leggen.",
+    "Hoger beroep staat open gedurende drie maanden.",
+    "De rechter ziet u donderdag de veertiende.",
+    "Tijdstip: 09:45. Locatie: route 12.",
+    "Afspr. 15-01 09:45 poli 3.",
+    "Bel ons 24u van tevoren als u verhinderd bent.",
+    "Lever het strookje voor de kerstvakantie in.",
+    "Geef uw kind op voor het weekend.",
+    "Bent u het niet eens? Laat het voor de ingangsdatum weten.",
+    "Teken het contract en stuur het voor kerst terug.",
+    "De opzegtijd is een maand.",
+    "Wij horen dit graag binnen afzienbare tijd.",
+    "Uw pas is geldig tot 01/2027. Vraag een nieuwe aan.",
+    "Vul de vragen in voor januari 2027.",
+    "Vul de vragen in in de loop van december.",
+    "Net 30 days.",
+    "Reageer op 15 januarl 2027.",
+    "Reageer op 15-O1-2027.",
+    "Reageer op 15januari 2027.",
+    "Lever dit in op de vijftiende januari.",
+    "Lever dit in op vijftien januari.",
+    "Reageer binnen korte tijd.",
+    "Reageer in januari.",
+    "De reactietijd bedraagt 14 dagen.",
+    "Reageer tijdig.",
+)
+
+
+@pytest.mark.parametrize("change", [_no_actions, _undated])
+@pytest.mark.parametrize("sentence", UNREAD_TERMS)
+def test_a_term_no_pattern_reads_never_confirms_without_a_dated_task(
+    change: Change, sentence: str
+) -> None:
+    assert build(change, text=HEAD + sentence) is None
+
+
+@pytest.mark.parametrize("change", [_no_actions, _undated])
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "Deze brief is alleen ter informatie. U hoeft niets te doen.",
+        "Wij ontvangen graag uw rekeningnummer.",
+        "Wij zijn verhuisd op 01-10-2026.",
+    ],
+)
+def test_a_letter_without_a_dated_task_waits_also_when_it_names_no_term(
+    change: Change, sentence: str
+) -> None:
+    # The cost of the hard rule that the owner accepted (2026-12-30).
+    assert build(change, text=HEAD + sentence) is None
 
 
 def test_a_term_on_the_day_the_letter_is_written_and_read_needs_a_task() -> None:
@@ -655,13 +748,14 @@ def test_no_letter_a_month_pattern_accepts_is_unknown_to_the_reader() -> None:
         assert all(reading.isascii() for reading in _readings(letter)), hex(ord(letter))
 
 
-NO_TERM_TEXT = (
-    "Belastingdienst\nDatum 3 november 2026\nWij sturen u deze aanslag. Bedrag 10-11-2026 euro."
-)
+INVOICE_TEXT = BOOKED + "Wij sturen u deze aanslag. Bedrag 10-11-2026 euro."
 
 
-def without_deadline(raw: dict[str, object]) -> None:
-    action(raw)["deadline"] = dict(NO_DEADLINE)
+def pays_undated_answers_dated(raw: dict[str, object]) -> None:
+    """For `INVOICE_TEXT`: a payment without a date beside another task on 1 December."""
+    _second_undated(raw)
+    action(raw).update(type="reageren", omschrijving="Stuur het formulier terug")
+    action(raw, 1).update(type="betalen", omschrijving="Betaal de aanslag")
 
 
 def with_invoice_due(raw: dict[str, object]) -> None:
@@ -676,24 +770,28 @@ def with_invoice_due(raw: dict[str, object]) -> None:
 
 
 def test_a_pay_action_without_a_deadline_confirms_when_the_letter_has_no_due_date() -> None:
-    assert build(without_deadline, text=NO_TERM_TEXT) is not None
+    assert build(pays_undated_answers_dated, text=INVOICE_TEXT) is not None
 
 
 def test_a_pay_action_without_a_deadline_stays_a_proposal_when_an_invoice_due_date_exists() -> None:
     def change(raw: dict[str, object]) -> None:
-        without_deadline(raw)
+        pays_undated_answers_dated(raw)
         with_invoice_due(raw)
 
-    assert build(change, text=NO_TERM_TEXT) is None
+    assert build(change, text=INVOICE_TEXT) is None
 
 
 def test_an_invoice_due_date_with_only_an_action_that_is_not_a_payment_stays_a_proposal() -> None:
-    def change(raw: dict[str, object]) -> None:
-        without_deadline(raw)
-        with_invoice_due(raw)
+    def answers(raw: dict[str, object]) -> None:
+        deadline_of(raw).update(bron="1 december 2026")
         action(raw).update(type="reageren")
 
-    assert build(change, text=NO_TERM_TEXT) is None
+    def change(raw: dict[str, object]) -> None:
+        answers(raw)
+        with_invoice_due(raw)
+
+    assert build(answers, text=INVOICE_TEXT) is not None
+    assert build(change, text=INVOICE_TEXT) is None
 
 
 def test_an_invoice_due_date_without_any_action_stays_a_proposal() -> None:
@@ -701,7 +799,7 @@ def test_an_invoice_due_date_without_any_action_stays_a_proposal() -> None:
         with_invoice_due(raw)
         raw["acties"] = []
 
-    assert build(change, text=NO_TERM_TEXT) is None
+    assert build(change, text=INVOICE_TEXT) is None
 
 
 def test_an_invoice_due_date_with_a_dated_payment_and_a_dated_other_action_passes() -> None:
@@ -715,16 +813,16 @@ def test_an_invoice_due_date_with_a_dated_payment_and_a_dated_other_action_passe
 
 
 def test_an_invoice_due_date_with_a_second_payment_without_a_deadline_stays_a_proposal() -> None:
-    def change(raw: dict[str, object]) -> None:
-        with_invoice_due(raw)
-        second = {
-            "type": "betalen",
-            "omschrijving": "Betaal de rente",
-            "deadline": dict(NO_DEADLINE),
-        }
-        raw["acties"] = [action(raw), second]
+    def pays_twice(raw: dict[str, object]) -> None:
+        _second_undated(raw)
+        action(raw, 1).update(type="betalen", omschrijving="Betaal de rente")
 
-    assert build(change, text=NO_TERM_TEXT) is None
+    def change(raw: dict[str, object]) -> None:
+        pays_twice(raw)
+        with_invoice_due(raw)
+
+    assert build(pays_twice, text=INVOICE_TEXT) is not None
+    assert build(change, text=INVOICE_TEXT) is None
 
 
 def test_an_invoice_due_date_does_not_block_a_pay_action_that_has_a_deadline() -> None:
@@ -736,11 +834,11 @@ def test_an_invoice_due_date_does_not_block_a_pay_action_that_has_a_deadline() -
 
 def test_an_invoice_due_date_of_zero_confidence_still_blocks() -> None:
     def change(raw: dict[str, object]) -> None:
-        without_deadline(raw)
+        pays_undated_answers_dated(raw)
         with_invoice_due(raw)
         raw["factuur"]["bron"] = "staat er niet"  # type: ignore[index]
 
-    assert build(change, text=NO_TERM_TEXT) is None
+    assert build(change, text=INVOICE_TEXT) is None
 
 
 def test_a_letter_dated_tomorrow_stays_a_proposal() -> None:
@@ -860,13 +958,15 @@ def test_an_english_summary_changes_no_guard_rail() -> None:
 
     def in_english_without_deadline(raw: dict[str, object]) -> None:
         in_english(raw)
-        action(raw)["deadline"] = dict(NO_DEADLINE)
+        second = copy.deepcopy(action(raw))
+        second.update(omschrijving="Return the form", deadline=dict(NO_DEADLINE))
+        raw["acties"] = [action(raw), second]
 
     data = build(in_english)
     assert data is not None
     assert data.summary == "You have to pay the tax assessment."
     assert [task.description for task in data.tasks] == ["Pay the tax assessment"]
-    # The Dutch letter names a term ("vóór 1 december"): without a date, no confirm.
+    # The Dutch letter names a term ("vóór 1 december"): a task without a date, no confirm.
     assert mentions_term(TEXT)
     assert build(in_english_without_deadline) is None
 
@@ -895,12 +995,19 @@ def test_a_decision_with_an_objection_term_stays_a_proposal(
     actions: list[dict[str, object]],
 ) -> None:
     # The calculated objection term ("From letter to done" S 7) is only ever a proposal;
-    # `decide_confirmation` itself is unchanged and already refuses the letter.
-    def change(raw: dict[str, object]) -> None:
-        _decision(raw)
-        raw["acties"] = actions
+    # `decide_confirmation` refuses the letter, also beside a task with a date.
+    booked = "\nWij schrijven de leges af op 1 december 2026."
 
-    assert build(change, text=OBJECTION_TEXT) is None
+    def dated(raw: dict[str, object]) -> None:
+        _decision(raw)
+        deadline_of(raw).update(bron="1 december 2026")
+
+    def change(raw: dict[str, object]) -> None:
+        dated(raw)
+        raw["acties"] = [action(raw), *actions]
+
+    assert build(dated, text=OBJECTION_TEXT.split("Bent u")[0] + booked) is not None
+    assert build(change, text=OBJECTION_TEXT + booked) is None
 
 
 def test_the_decision_never_carries_payment_details_or_a_rule() -> None:

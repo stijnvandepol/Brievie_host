@@ -817,7 +817,8 @@ An administrator of a workspace can let the AI put letters under persons and lab
 confirm them, without a person checking first (the page **AI en privacy**, "Automatisch
 verwerken"). It is off by default in every workspace. Confirming also needs "Taken en termijnen",
 "Betaalgegevens" and "Personen herkennen" on that page to be on, and during a pause of the AI the
-autopilot does nothing. `BRIEVIE_AI_AUTOPILOT_ALLOWED` (a line under `environment:`)
+autopilot does nothing. A letter without a task that has a date is never confirmed by itself.
+`BRIEVIE_AI_AUTOPILOT_ALLOWED` (a line under `environment:`)
 is the server's permission; its default is `true`. Set it to `false` to forbid the autopilot on this
 server: no workspace can switch it on (the API answers 409 `ai_autopilot_forbidden`), and
 the pipeline applies nothing automatically, also where a switch is stored as on. Letters

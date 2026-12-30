@@ -7733,7 +7733,8 @@ Supersedes: "resolving AI hosts ... before each call" (content L2, 2026-11-20) f
 
 An audit ran ordinary sentences through `decide_confirmation`: "zes weken de tijd", "binnen 48 uur",
 "voor eind december" and an appointment on a date were confirmed, and a second term beside a payment
-was lost. The notice already promised that such a letter waits; its text and version stay.
+was lost. The notice already promised that such a letter waits; its text and version stay. (The
+entry of 2026-12-30 below adds the hard rule, and with it a sentence to the notice.)
 
 - **Every term must be the deadline of a task** (`autopilot._leaves_a_term`), instead of counting terms
   against tasks: a count passes two tasks on the first day while the second term is lost, and counts a
@@ -7771,3 +7772,24 @@ was lost. The notice already promised that such a letter waits; its text and ver
   - damage by OCR: "b1nnen", "binnen14", "15 januarl", "15-O1-2027", and a word broken by a soft hyphen or U+2010;
   - beside a dated payment also every day ahead without a term word ("wij schrijven het rond 28 november
     af", "verwacht op 15 januari"), and two duties on one day of which the AI found one.
+
+## 2026-12-30: The autopilot never confirms a letter without a dated task
+
+The owner chose the hard rule: **a letter without at least one task that has a deadline is never
+confirmed by the autopilot** (`autopilot.decide_confirmation`). It comes on top of the term patterns of
+2026-12-28, which stay as they are, and of every other rail.
+
+- **Why.** With the patterns alone, 36 of the 128 hard sentences still confirmed with no task, or with
+  one without a date: the letter then shows as handled and nobody sees the term. More patterns do not
+  end that; asking for a dated task does.
+- **Measured.** Those 36 sentences are in the tests now (`UNREAD_TERMS`), each without a task and with an
+  undated one: none confirms (`test_a_term_no_pattern_reads_never_confirms_without_a_dated_task`).
+- **What it does not solve.** Beside a dated task the known misses of 2026-12-28 remain: the 59 of 128
+  beside a dated payment were not touched and not measured again.
+- **Cost, accepted.** A letter that only informs, and a letter whose only tasks have no date, always wait
+  for a person, also when they name no term at all
+  (`test_a_letter_without_a_dated_task_waits_also_when_it_names_no_term`).
+- **The notice** says it in one sentence. `AUTOPILOT_NOTICE_VERSION` stays 3: the autopilot does less
+  than what was agreed to, not more, so nobody has to agree again.
+- **`_leaves_a_term` keeps its check for a letter without tasks.** It cannot be reached now, but
+  without it the function would skip its strictest check for such a letter.

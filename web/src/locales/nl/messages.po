@@ -1978,8 +1978,8 @@ msgid "Brievie bevestigt brieven zelf."
 msgstr "Brievie bevestigt brieven zelf."
 
 #: src/components/autopilot-panel.tsx
-msgid "Brievie bevestigt een brief zelf als alles in de brief duidelijk te lezen is. Anders blijft hij staan om te controleren."
-msgstr "Brievie bevestigt een brief zelf als alles in de brief duidelijk te lezen is. Anders blijft hij staan om te controleren."
+msgid "Brievie bevestigt een brief zelf als alles duidelijk te lezen is en er een taak met een datum in staat. Anders blijft hij staan om te controleren."
+msgstr "Brievie bevestigt een brief zelf als alles duidelijk te lezen is en er een taak met een datum in staat. Anders blijft hij staan om te controleren."
 
 #: src/components/document-history.tsx
 msgid "Brievie haalde Bewaren tot weg"
