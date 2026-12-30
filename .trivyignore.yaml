@@ -10,7 +10,8 @@
 # server or S3) and is never exposed to the network; it is run by the keeper and admin
 # containers, never by the api.
 # Listed from restic's go.mod of 0.20.0, the Go version of its builder image and OSV
-# (2026-12-29).
+# (2026-12-29). CVE-2026-97050 is new with Go 1.27 (0.19.1 did not have it); the owner accepted
+# it on 2026-12-30.
 vulnerabilities:
   - id: CVE-2026-97044
     paths:
@@ -36,4 +37,9 @@ vulnerabilities:
     paths:
       - usr/local/bin/restic
     statement: "restic 0.20.0 ships stdlib Go 1.27.4 and golang.org/x/net 0.62.0; fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0, not yet in a restic release. Needs an https:// proxy; the restic environment (restic_env) carries no proxy variable."
+    expired_at: 2027-01-31
+  - id: CVE-2026-97050
+    paths:
+      - usr/local/bin/restic
+    statement: "restic 0.20.0 ships stdlib Go 1.27.4; fixed in Go 1.27.5, not yet in a restic release. encoding/json can use too much CPU and memory on hostile JSON. restic decodes JSON only from the back-up destination (its key files unauthenticated, the rest after decryption), so only a hostile or taken-over destination can do it (availability of one restic run only), and it can already refuse every run."
     expired_at: 2027-01-31

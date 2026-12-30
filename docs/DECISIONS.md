@@ -7716,9 +7716,14 @@ Supersedes: "resolving AI hosts ... before each call" (content L2, 2026-11-20) f
   at or past the fixed version that OSV gives. Kept, with the same date (2027-01-31) and the same
   reasons as on 2026-12-16: CVE-2026-97044, -97047, -97048, -97049 and -97053 (fixed in Go 1.27.5
   and x/net 0.64.0).
-- **Open: CVE-2026-97050** (`encoding/json`, HIGH, Go 1.27.0 up to 1.27.4, fixed in 1.27.5). 0.19.1 with
-  Go 1.26 did not have it; 0.20.0 does. No exception is added here: accepting a new finding is the
-  owner's decision. Until then the image scan is expected to fail on it.
+- **New: CVE-2026-97050** (`encoding/json`, HIGH, Go 1.27.0 up to 1.27.4, fixed in 1.27.5). 0.19.1 with
+  Go 1.26 did not have it; 0.20.0 does. Hostile JSON can make decoding use CPU and memory out of
+  proportion to its size. **Accepted by the owner on 2026-12-30**, in `.trivyignore.yaml` until
+  2027-01-31 like the other five: restic decodes JSON only from the back-up destination (the key
+  files as they are, everything else after decryption with the repository key), so it takes a
+  hostile or taken-over destination, the cost is one restic run of the keeper or admin, and such a
+  destination can already refuse every run. Not checked: how much memory one such run can take
+  before the container's limit stops it.
 - **pypdfium2 5.16.1** (2026-12-26) replaces 5.15.2: PDFium goes from build 8138 to 8230. It had no
   exception in the scan and no advisory on OSV; an advisory for the PDFium inside it need not
   appear there, so it is updated without waiting for one.
