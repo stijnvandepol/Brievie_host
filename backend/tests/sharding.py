@@ -4,12 +4,15 @@ Loaded as a pytest plugin (`-p tests.sharding`) only where the run is sharded; a
 `pytest` ignores all of it. `--shard 2/6` keeps the files of the second of six shards and
 deselects the rest. Every file lands in exactly one shard: the files are dealt out longest
 first to the lightest shard (weights in `shard_weights.json`, seconds measured in CI; a
-file that is not listed weighs 1), so adding a test file needs no change here.
+file that is not listed weighs the median of those that are), so adding a test file needs
+no change here. `tools/dev/shard_weights.py` makes the weights anew from the logs of CI runs.
 `--shard-report PATH` writes how many tests this shard kept and how many there are, so the
 job that waits for all shards can check that together they are the whole suite.
 """
 
 import json
+import statistics
+from collections.abc import Iterable
 from pathlib import Path
 
 import pytest
@@ -33,6 +36,12 @@ def parse_shard(value: str) -> tuple[int, int]:
     return index, total
 
 
+def weigh(names: Iterable[str], known: dict[str, float]) -> dict[str, float]:
+    """The seconds of each file; the median of the known ones for a file without any."""
+    default = statistics.median(known.values())
+    return {name: float(known.get(name, default)) for name in names}
+
+
 def assign(weights: dict[str, float], total: int) -> dict[str, int]:
     """File name to shard number (1-based): longest first, onto the lightest shard."""
     load = [0.0] * total
@@ -52,8 +61,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     known: dict[str, float] = json.loads(WEIGHTS.read_text())
     root = Path(config.rootpath)
     names = {item: str(item.path.relative_to(root)) for item in items}
-    weights = {name: float(known.get(name, 1)) for name in set(names.values())}
-    shard_of = assign(weights, total)
+    shard_of = assign(weigh(set(names.values()), known), total)
     kept = [item for item in items if shard_of[names[item]] == index]
     dropped = [item for item in items if shard_of[names[item]] != index]
     if dropped:

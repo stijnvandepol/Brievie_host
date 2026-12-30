@@ -134,6 +134,9 @@ de AI op pauze.
   voor elk bestand wie er is ingelogd, en stopt als jij dat niet meer bent. Stopte het uploaden
   omdat je sessie eindigde? Dan zie je hoeveel bestanden je opnieuw moet kiezen, ook als je daarna in
   hetzelfde tabblad opnieuw inlogt. Iemand anders ziet dat niet.
+- **Nieuwere versies van twee onderdelen.** Het back-upprogramma restic is nu 0.20.0 en de PDF-lezer
+  pypdfium2 is 5.16.1. In de nieuwe restic zijn bekende lekken gedicht. Je back-ups blijven werken en
+  je hoeft niets te doen.
 
 ## [0.10.3] - 2026-12-29
 
