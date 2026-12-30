@@ -120,7 +120,7 @@ function Switches({ workspaceId, autopilot }: { workspaceId: string; autopilot: 
       {shown(autopilot.auto_confirm) ? (
         <AutopilotSwitch
           label={t`Brieven zelf bevestigen`}
-          description={t`Brievie bevestigt een brief zelf als alles in de brief duidelijk te lezen is. Anders blijft hij staan om te controleren.`}
+          description={t`Brievie bevestigt een brief zelf als alles duidelijk te lezen is en er een taak met een datum in staat. Anders blijft hij staan om te controleren.`}
           isSelected={autopilot.auto_confirm}
           isDisabled={save.isPending}
           onChange={(on) => change("auto_confirm", on)}

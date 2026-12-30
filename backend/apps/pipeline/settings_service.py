@@ -502,6 +502,8 @@ def autopilot_notice() -> str:
         "in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in "
         "een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n"
         "\n"
+        "Een brief zonder een taak met een datum bevestigt Brievie nooit zelf.\n"
+        "\n"
         "Een brief die Brievie zelf bevestigt, krijgt ook de bewaartermijn van de werkruimte.\n"
         "\n"
         "Toch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n"
