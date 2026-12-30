@@ -7786,6 +7786,11 @@ confirmed by the autopilot** (`autopilot.decide_confirmation`). It comes on top 
   undated one: none confirms (`test_a_term_no_pattern_reads_never_confirms_without_a_dated_task`).
 - **What it does not solve.** Beside a dated task the known misses of 2026-12-28 remain: the 59 of 128
   beside a dated payment were not touched and not measured again.
+- **Also not solved: the rule asks for a date, not for the right one.** A task whose deadline the AI
+  read from an unrelated date in the letter meets it. Found in review (2026-12-30), both confirmed
+  before this change too: a task dated on the letter's own date ("Datum 14 november 2026") beside
+  "Het plan ligt zes weken ter inzage" on a letter read that same day, and a task on "Per 1 januari 2027
+  wijzigt ons tarief" beside "Opzeggen kan nog tot het nieuwe jaar". Not in a test yet.
 - **Cost, accepted.** A letter that only informs, and a letter whose only tasks have no date, always wait
   for a person, also when they name no term at all
   (`test_a_letter_without_a_dated_task_waits_also_when_it_names_no_term`).

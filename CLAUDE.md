@@ -211,7 +211,7 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   only when every term it names is the deadline of a task (`_leaves_a_term`): a term without
   a printed day ("binnen 14 dagen", "per omgaande") always stops it, a term with a day needs
   a task on that day, and a letter with an action without a deadline may name no term, no
-  appointment and no day in the future. An invoice due date
+  appointment and no other day in the future. An invoice due date
   needs a payment action, and every payment a deadline.
 - The autopilot applies `ai` picks from `AUTO_APPLY_FROM`, `name_match` picks from
   `PRESELECT_FROM`, and a rule's label proposal (history origin `rule_autopilot`) only

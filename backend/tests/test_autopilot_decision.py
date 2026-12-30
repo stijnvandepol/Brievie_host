@@ -278,6 +278,7 @@ def test_an_action_without_a_deadline_while_the_letter_names_a_term_stays_a_prop
 
 def test_zero_actions_stay_a_proposal_when_the_letter_names_a_term() -> None:
     # A letter can say "no actions" and still hold a real term further on: a person looks.
+    # The hard rule decides this one now (no dated task); the term rail has its own cases.
     text = (
         "Belastingdienst\nDatum 3 november 2026\nDeze brief is alleen ter informatie. "
         "Tegen dit besluit kunt u binnen zes weken bezwaar maken."
@@ -795,6 +796,7 @@ def test_an_invoice_due_date_with_only_an_action_that_is_not_a_payment_stays_a_p
 
 
 def test_an_invoice_due_date_without_any_action_stays_a_proposal() -> None:
+    # The hard rule decides this one now (no dated task); the invoice rail has its own cases.
     def change(raw: dict[str, object]) -> None:
         with_invoice_due(raw)
         raw["acties"] = []
