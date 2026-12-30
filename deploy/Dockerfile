@@ -2,7 +2,7 @@
 
 # Build stage only: Node never ends up in the image that runs. Pinned by index digest
 # (amd64 and arm64) like the Python base below: it runs the build, so it is supply chain.
-FROM node:26.13-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS web
+FROM node:26.15-slim@sha256:a74d637856659a6f5bb7e8e815a0c9c0be1901711ae0d0279c1e8a53e8d0c27e AS web
 # Node 25+ no longer ships corepack; the pnpm version is the one in web/package.json.
 # pnpm: the registry tarball of that version, checked against its sha256 (npm itself would
 # trust the registry's answer at build time). The version is web/package.json's packageManager.
