@@ -5,6 +5,8 @@ are reviewed with that in mind: small, tested, and explained.
 
 - **A security problem?** Do not open an issue or pull request. Follow
   [SECURITY.md](SECURITY.md).
+- **A question or need help?** See [SUPPORT.md](SUPPORT.md). Everybody follows the
+  [code of conduct](CODE_OF_CONDUCT.md).
 - **A bug or an idea?** Open an issue first for anything larger than a small fix, so we
   can agree on the approach before you spend time on it.
 
@@ -49,15 +51,17 @@ user does, use the published image and the compose file of the README (`docker c
 | `make web-lint` | Biome and `tsc --noEmit` |
 | `make web-build` | Type check and production build |
 | `make web-api` | Regenerate `web/src/api/schema.d.ts` after `make openapi` |
-| `make web-i18n` | Update the Dutch text catalogue after changing visible text |
+| `make web-i18n` | Update the web's text catalogues (nl, en) after changing visible text |
+| `make messages` | Update the backend's English catalogue (`backend/locale/en`) from the Dutch texts |
 
 ## The rules in short
 
 The full list is in `CLAUDE.md`; these are the ones a review checks first.
 
-- Code, comments, commits, table and field names in English. Text a user sees is Dutch
-  at B1 level: in the backend through `gettext`, in `web/` through Lingui (`t` macros,
-  then `make web-i18n`).
+- Code, comments, commits, table and field names in English. Text a user sees exists in
+  Dutch at B1 level (the source) and in English: in the backend through `gettext` (then
+  `make messages`), in `web/` through Lingui (`t` macros, then `make web-i18n`). A new string
+  needs both; terms are in `docs/GLOSSARY.md`.
 - Every table has a UUID `id`, `created_at` and `updated_at`. Every workspace content
   table subclasses `WorkspaceModel` and has row-level security enabled **and forced**.
 - `mypy --strict` and `ruff check` clean. No `Any`, no bare `except`.
@@ -81,7 +85,8 @@ cd web && pnpm lint && pnpm typecheck && pnpm test && pnpm build
 ```
 
 After an API change also run `make openapi` and `make web-api` and commit both files;
-after changing visible text run `make web-i18n`. CI fails when either is out of date.
+after changing visible text run `make web-i18n` and `make messages` and add the English. CI
+fails when one is out of date.
 
 ## After a release
 
@@ -102,7 +107,8 @@ edited afterwards.
 2. CI must pass. It runs the backend and web checks, the dependency audits, the secret
    scan, the workflow linter, the image scan, the full stack, the back-up and restore
    proof and a ZAP scan; CodeQL runs alongside. See the README for one line per job.
-3. The code owner (`.github/CODEOWNERS`) reviews it. The review asks: does it keep the
+3. The maintainer reviews it (`.github/CODEOWNERS` covers only `.github/` and the scan
+   exceptions). The review asks: does it keep the
    promises in `docs/PRIVACY.md`, does it follow the rules above, is it tested, and is a
    decision recorded where one was made.
 4. Questions are answered in the pull request; changes are pushed as new commits.

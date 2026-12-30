@@ -17,8 +17,9 @@ This repository is the server and its web interface. The iOS app is
 [`Brievie_ios`](https://github.com/stijnvandepol/Brievie_ios). More at
 [brievie.com](https://brievie.com).
 
-**Status:** version 0.10.3 is in preparation. Released versions are tags `vX.Y.Z` with a
-published image; see [CHANGELOG.md](CHANGELOG.md). See
+**Status:** 0.x; the latest release is 0.10.3. Released versions are tags `vX.Y.Z` with a
+published image; see [CHANGELOG.md](CHANGELOG.md) (in Dutch). This README describes `main`,
+which can be ahead of the latest release: the changelog lists that under **Onuitgebracht**. See
 [Project status](#project-status-and-roadmap) for what is not there yet.
 
 ## Install in short
@@ -58,15 +59,19 @@ first (`min_upgrade_from` of 0.10.3 is 0.6.0).
   can be ordered by rules. A new workspace starts with a set of labels and rules for
   *Thuis* (home) or *Organisatie* (business). A rule builder with a test run, suggestions you
   accept or dismiss, a history per document with undo.
+- **Finding and keeping.** Search, a trash, a warning for letters that may be double, export.
+- **Other ways in and out.** Add PDF or photo files from a browser, or let a scanner put them in
+  a scan folder; send post on with a webhook or to Paperless-ngx (**Koppelingen**).
 - **Several people, several workspaces.** One server holds separate workspaces. Members
   are invited by link and have a role: admin, member or read-only (*alleen lezen*). Who
   sees which letter follows the workspace's settings (*Wie ziet wat*): at home everyone
   sees all post; in an organisation everyone sees their own post and that of their
-  departments; any letter can be made private. Sessions and
+  departments; any letter can be made private. Two-step verification with an authenticator app
+  (required for a server admin). Sessions and
   paired phones are listed and can be ended or revoked. An audit log per workspace and
   per server, with CSV export. A member can download their own export where the
   workspace allows it (on by default for *Thuis*).
-- **Web interface** (Dutch) for set-up, the inbox, persons, labels, rules
+- **Web interface** (Dutch and English) for set-up, the inbox, persons, labels, rules
   (*Automatisering*), tasks, members, AI and privacy, the log and pairing a phone.
 - **Back-up and restore** to an external disk, a NAS share, a restic REST server or
   S3-compatible storage, encrypted, with a printed recovery sheet.
@@ -129,9 +134,9 @@ What is stored where and what leaves the server is described in
 - **BSNs are masked** (`[BSN]`) before text is stored, logged or sent to an AI service.
 - **AI is off by default.** Switching on an external service asks an admin to agree to a
   notice that says what leaves the server and where to; the decision is recorded (who,
-  when, which address) and every member sees that AI is on. An administrator chooses what
-  the AI does and what goes along, and can pause it. The letter's text goes with at least every
-  recognized BSN masked, never page images; everyone who may read a letter can see when it was sent.
+  when, which address) and every member sees that AI is on. The letter's text goes with at least
+  every recognized BSN masked, never page images. Choosing what the AI does, pausing it and
+  seeing per letter when it was sent are on `main` and not yet released.
 - **Accounts:** passwords, tokens and links are stored as hashes; sign-in is locked
   after five failures for fifteen minutes; web sessions and phones expire when unused.
 - **Transport:** Caddy serves HTTPS with its own certificate authority. The pairing QR
@@ -144,6 +149,8 @@ What is stored where and what leaves the server is described in
   read the database and the log. See "Honest limits" in `docs/PRIVACY.md`.
 
 Found a vulnerability? See [SECURITY.md](SECURITY.md); please do not open a public issue.
+Something wrong on your own server, such as a suspected leak or a lost phone or key? See
+[docs/ADMIN_INCIDENTS.md](docs/ADMIN_INCIDENTS.md).
 
 ## Installation
 
@@ -188,8 +195,8 @@ authority. Nothing has to be installed on the phone.
 
 ### AI
 
-A new workspace has AI **off**. An administrator switches it on under **AI en privacy** in the web
-interface: choose a service, paste the API key and agree to the notice. From a terminal:
+A new workspace has AI **off**. An administrator switches it on under **AI** in the web
+interface (on `main`, not yet released, the page is called **AI en privacy**): choose a service, paste the API key and agree to the notice. From a terminal:
 
 ```sh
 docker compose exec brievie brievie-manage configure_ai \
@@ -218,7 +225,7 @@ that Brievie recognizes with codes, `strict` does so too with a name after a tit
 sender and keeps the label names back by default, and `full` masks only a recognized BSN;
 sending more than now asks for agreement first. Every change of decision is recorded.
 
-On the same page an administrator switches off what the AI need not do (summary, tasks, payment
+On `main`, not yet released, an administrator also switches off what the AI need not do (summary, tasks, payment
 details, labels, persons) and pauses the AI: nothing goes to it then, new letters are read
 without it, and every setting stays.
 
@@ -273,7 +280,8 @@ make openapi       # write docs/api/openapi.json
 make web-install   # then: cd web && pnpm dev (proxies /api to the running stack)
 make web-test web-lint web-build
 make web-api       # regenerate the web's API types after make openapi
-make web-i18n      # update the Dutch text catalogue after changing visible text
+make web-i18n      # update the web's text catalogues (nl, en) after changing visible text
+make messages      # the same for the backend's English catalogue
 ```
 
 [CONTRIBUTING.md](CONTRIBUTING.md) has the rules a change is reviewed against and how to
@@ -308,7 +316,9 @@ Every third-party action is pinned to a commit.
 Built (phases 1a to 1d part A in `docs/SPEC.md`): the foundation (workspaces, row-level
 security, sign-in, pairing, the private CA), the document pipeline with optional AI and
 recorded consent, ordering (persons, labels, rules, tasks), members, roles, devices and
-the audit log, and back-up and restore.
+the audit log, and back-up and restore; since then also search, the trash, duplicate letters,
+two-step verification, adding files from a browser and a scan folder, a webhook and
+Paperless-ngx, and an English interface.
 
 Not there yet:
 
@@ -319,6 +329,15 @@ Not there yet:
 The stack and a full back-up and restore run in CI on GitHub's Linux runners; restore was
 also tested by hand on a Mac with Docker Desktop (before 0.7.0). Not yet tested on a Synology or other
 NAS (**Niet getest**). The roadmap is section 16 of `docs/SPEC.md`.
+
+## Help and community
+
+- [SUPPORT.md](SUPPORT.md): where to get help and report a bug.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): how we treat each other.
+- [docs/INCIDENT_RESPONSE.md](docs/INCIDENT_RESPONSE.md) and
+  [docs/CONTINUITY.md](docs/CONTINUITY.md): how the maintainer handles a flaw, and what releases
+  depend on.
+- [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md): software of others in the image.
 
 ## Licence
 
@@ -332,5 +351,5 @@ those users the source of your version.
 
 ## Contact
 
-Security reports: [SECURITY.md](SECURITY.md) (info@brievie.com). Everything else: an issue
-in this repository, or [brievie.com](https://brievie.com).
+Security reports: [SECURITY.md](SECURITY.md) (info@brievie.com). Everything else:
+[SUPPORT.md](SUPPORT.md), or [brievie.com](https://brievie.com).

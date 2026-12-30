@@ -93,6 +93,10 @@ de AI op pauze.
   langer dan een minuut. Nu is dat meestal minder dan een seconde.
 - **`configure_ai`** zegt het als de AI op pauze staat.
 - **Verzendlogboek AI** zegt nu ook welke soorten gegevens leesbaar mee konden gaan.
+- **Nieuwe documenten over hulp en veiligheid.** `SUPPORT.md`, `CODE_OF_CONDUCT.md`,
+  `THIRD-PARTY-NOTICES.md`, `docs/ADMIN_INCIDENTS.md` (wat doe je bij een lek),
+  `docs/INCIDENT_RESPONSE.md` en `docs/CONTINUITY.md`; `SECURITY.md` zegt welke versies
+  oplossingen krijgen.
 
 ### Opgelost
 
