@@ -7584,6 +7584,9 @@ Found by the audit of 28 December. A tag on any commit was published, tested or 
   used to mean true and now follows the preset (9d969d5f).
 - The rule itself is not looser: an exception holds for one release, one field and one exact change,
   and the test fails when it no longer applies.
+- **2027-01-01: 0.10.3 and 0.10.4 are compared too**, with the same three exceptions and no other.
+  Both were released without the page AI and privacy, so they still have the old shape of those
+  three fields.
 
 ## 2026-12-29: slow connections, and where the AI on the own network is
 

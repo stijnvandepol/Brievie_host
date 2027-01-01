@@ -166,6 +166,8 @@ RELEASED = {
     "1b": FIXTURES / "openapi_1b.json",
     "1c": FIXTURES / "openapi_1c.json",
     "0.10.2": FIXTURES / "openapi_0_10_2.json",
+    "0.10.3": FIXTURES / "openapi_0_10_3.json",
+    "0.10.4": FIXTURES / "openapi_0_10_4.json",
 }
 
 
@@ -342,25 +344,32 @@ BOOLEAN_OR_NULL = {"type": ["boolean", "null"]}
 # (release, schema, property) -> (released shape, current shape, reason). Only exactly this
 # change is accepted; an entry that no longer applies fails the test and must go. Only for
 # operations the release already kept to the web session: no device token reaches them.
-ACCEPTED_CHANGES: dict[tuple[str, str, str], tuple[object, object, str]] = {
-    ("0.10.2", "AiAutopilotIn", "auto_confirm"): (
+# The same three changes for every release that still had the old shape: they are on `main`
+# with the page AI and privacy, which 0.10.3 and 0.10.4 were released without.
+_SINCE_0_10_2: dict[tuple[str, str], tuple[object, object, str]] = {
+    ("AiAutopilotIn", "auto_confirm"): (
         BOOLEAN,
         BOOLEAN_OR_NULL,
         "updateAiAutopilot is session-only; a boolean still validates and means the same, "
         "a switch left out stays as stored (it was required)",
     ),
-    ("0.10.2", "AiAutopilotIn", "auto_organise"): (
+    ("AiAutopilotIn", "auto_organise"): (
         BOOLEAN,
         BOOLEAN_OR_NULL,
         "updateAiAutopilot is session-only; a boolean still validates and means the same, "
         "a switch left out stays as stored (it was required)",
     ),
-    ("0.10.2", "AiPrivacySampleIn", "label_names"): (
+    ("AiPrivacySampleIn", "label_names"): (
         BOOLEAN,
         BOOLEAN_OR_NULL,
         "previewAiPrivacySample is session-only; a boolean still validates, but leaving it "
         "out used to mean true and now follows the preset (9d969d5f)",
     ),
+}
+ACCEPTED_CHANGES: dict[tuple[str, str, str], tuple[object, object, str]] = {
+    (release, name, prop): change
+    for release in ("0.10.2", "0.10.3", "0.10.4")
+    for (name, prop), change in _SINCE_0_10_2.items()
 }
 
 

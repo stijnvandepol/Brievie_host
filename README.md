@@ -17,7 +17,7 @@ This repository is the server and its web interface. The iOS app is
 [`Brievie_ios`](https://github.com/stijnvandepol/Brievie_ios). More at
 [brievie.com](https://brievie.com).
 
-**Status:** version 0.10.4 is in preparation. Released versions are tags `vX.Y.Z` with a
+**Status:** 0.x; the latest release is 0.10.4. Released versions are tags `vX.Y.Z` with a
 published image; see [CHANGELOG.md](CHANGELOG.md). See
 [Project status](#project-status-and-roadmap) for what is not there yet.
 
