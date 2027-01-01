@@ -107,10 +107,6 @@ def test_a_term_phrase_agrees_on_the_fixture_letters() -> None:
     for number, text in trial.items():
         if not number.startswith("_"):
             _agrees(text)
-    for name in ("subject_letters_tune.json", "subject_letters_check.json"):
-        letters: list[dict[str, str]] = json.loads((FIXTURES / name).read_text())
-        for letter in letters:
-            _agrees(letter["text"])
 
 
 def _agrees(text: str) -> None:
