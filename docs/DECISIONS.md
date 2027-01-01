@@ -7577,8 +7577,10 @@ none of its code, texts, endpoints or migrations is here.
   migration follows the page's own. Here a refused address of an AI on the own network is logged as
   `failed`, whose text says "De tekst kan wel verstuurd zijn": too careful, as nothing was sent. The
   letter has the failure code `ai_address_refused` (a free text field) and says what to do. Not
-  `blocked_by_guard`: that says personal data was found. An update to a later release runs the
-  migrations of `main` from `pipeline/0010` on; rows already written keep `failed`.
+  `blocked_by_guard`: that says personal data was found. As every `failed` row, each administrator
+  sees it, also about a letter they may not read; it tells no more than a `sent` row would. An update
+  to a later release runs the migrations of `main` after `pipeline/0010`; rows already written keep
+  `failed`.
 - **Self-confirm** has the hard rule and the term patterns. Not that it needs the AI tasks for actions,
   payment and persons: those choices are on the page. 0.10.3 always asks for all of them.
 - **Notices.** The notice for an external AI service is the one of 0.10.3 (version 3). The autopilot
