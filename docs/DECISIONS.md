@@ -7584,6 +7584,9 @@ Found by the audit of 28 December. A tag on any commit was published, tested or 
   used to mean true and now follows the preset (9d969d5f).
 - The rule itself is not looser: an exception holds for one release, one field and one exact change,
   and the test fails when it no longer applies.
+- **2027-01-01: 0.10.3 and 0.10.4 are compared too**, with the same three exceptions and no other.
+  Both were released without the page AI and privacy, so they still have the old shape of those
+  three fields.
 
 ## 2026-12-29: slow connections, and where the AI on the own network is
 
@@ -7798,3 +7801,29 @@ confirmed by the autopilot** (`autopilot.decide_confirmation`). It comes on top 
   than what was agreed to, not more, so nobody has to agree again.
 - **`_leaves_a_term` keeps its check for a letter without tasks.** It cannot be reached now, but
   without it the function would skip its strictest check for such a letter.
+
+## 2027-01-01: 0.10.4: repairs without the page AI and privacy
+
+0.10.4 is 0.10.3 with the repairs of `main` (pull requests 210, 212, 213, 214 and 216), on the branch
+`release/0.10.4`. The page "AI en privacy" (202 and 204) waits until a lawyer has read its notice, so
+none of its code, texts, endpoints or migrations is here.
+
+- **No migration.** On `main` the send log has the outcome `address_refused` (`pipeline/0014`), and that
+  migration follows the page's own. Here a refused address of an AI on the own network is logged as
+  `failed`, whose text says "De tekst kan wel verstuurd zijn": too careful, as nothing was sent. The
+  letter has the failure code `ai_address_refused` (a free text field) and says what to do. Not
+  `blocked_by_guard`: that says personal data was found. As every `failed` row, each administrator
+  sees it, also about a letter they may not read; it tells no more than a `sent` row would. An update
+  to a later release runs the migrations of `main` after `pipeline/0010`; rows already written keep
+  `failed`.
+- **Self-confirm** has the hard rule and the term patterns. Not that it needs the AI tasks for actions,
+  payment and persons: those choices are on the page. 0.10.3 always asks for all of them.
+- **Left behind with the page, found in review:** on `main` the autopilot confirms nothing when the
+  answer leaves out `op_naam_van` or `nieuwe_personen` (part of 202). Here, as in 0.10.3, a missing
+  field reads as an empty list, so a model that skips the addressee can still get a letter confirmed.
+  Not ported: it is the page's change and was not tried on this code. It comes with the page.
+- **Notices.** The notice for an external AI service is the one of 0.10.3 (version 3). The autopilot
+  notice gains the one sentence of 2026-12-30 and stays version 3.
+- **Shard weights** of test files that exist only on `main` are left out.
+- **Already in 0.10.3:** the CI repair for port 443 (199). **Left out:** the contract test against 0.10.2
+  (215), which changes nothing in the product.
