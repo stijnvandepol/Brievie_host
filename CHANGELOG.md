@@ -7,6 +7,84 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.10.4] - 2027-01-01
+
+Reparaties voor de veiligheid en voor je back-up. Gebruiken meer mensen dezelfde browser, gebruik je AI
+op je eigen netwerk of laat je brieven zelf bevestigen? Werk dan snel bij.
+Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
+
+**Voor je bijwerkt**
+
+- Gebruik je AI op je eigen netwerk met een naam in het adres? Die naam moet naar een privé-adres
+  wijzen, zoals 192.168.1.20. Een Tailscale-adres (100.64 tot en met 100.127) telt niet. Anders mislukt
+  het lezen van nieuwe brieven. Zie Beveiliging.
+- Stuur je zelf verzoeken naar Brievie, bijvoorbeeld met een script? Een gewoon verzoek groter dan
+  64 KB weigert Brievie nu. Voor uploaden en voor een brief controleren verandert er niets.
+
+### Beveiliging
+
+- **Je bestanden gaan niet meer mee onder de naam van iemand anders.** Voegde je veel bestanden
+  tegelijk toe en logde iemand anders intussen in dezelfde browser in? Dan werden de bestanden die nog
+  wachtten, toegevoegd onder de naam van die persoon. Dit kon in 0.10.3 en eerder. Nu kijkt Brievie
+  voor elk bestand wie er is ingelogd, en stopt als jij dat niet meer bent. Stopte het uploaden
+  omdat je sessie eindigde? Dan zie je hoeveel bestanden je opnieuw moet kiezen, ook als je daarna in
+  hetzelfde tabblad opnieuw inlogt. Iemand anders ziet dat niet.
+- **AI op je eigen netwerk blijft echt op je eigen netwerk.** Brievie controleerde niet waar een naam
+  als `http://ollama:11434` echt naartoe wijst. Bij een fout in je netwerk kon de tekst van een brief
+  zo op internet terechtkomen. Nu zoekt Brievie bij elk verzoek het adres op en verstuurt het alleen
+  naar een privé-adres. Wijst de naam naar internet? Dan gaat er niets weg en mislukt het lezen van
+  de brief. Bij de brief staat dan waarom. In het verzendlogboek staat bij zo'n brief alleen "Geen
+  bruikbaar antwoord. De tekst kan wel verstuurd zijn.", maar dan is er niets verstuurd. Vul in dat
+  geval het IP-adres van je AI in, op de pagina AI, en kies bij de brief "Opnieuw proberen". Die knop
+  staat nu bij elke brief die Brievie niet kon lezen, als je de brief mag wijzigen. Je kunt nu ook een
+  naam als `nas.lan` of `host.docker.internal` invullen. Een Tailscale-adres (100.64 tot en met
+  100.127) telt nog niet als eigen netwerk.
+- **Het adres van je AI staat niet meer in het log.** Stond er een wachtwoord in dat adres, dan kwam
+  dat ook in het log.
+- **Trage verbindingen leggen Brievie niet meer stil.** Iemand in je netwerk, of op internet als de
+  webinterface daar open staat, kon zonder in te loggen met acht heel trage verzoeken zorgen dat
+  niemand Brievie nog kon gebruiken. Brievie wacht nu tot een verzoek helemaal binnen is, stopt een
+  verbinding die te traag is, en wacht niet meer op iemand die de bestanden van de webinterface heel
+  langzaam ophaalt. Een gewoon verzoek mag nog 64 KB groot zijn. Dat is ruim genoeg voor alles wat de
+  app en de webinterface sturen. Voor een brief controleren en voor uploaden gelden de oude grenzen.
+  Nog niet dicht: iemand die is ingelogd en heel langzaam uploadt of downloadt, en iemand die
+  heel veel verbindingen tegelijk opent en zo het geheugen vult. Een brief scannen op een trage
+  telefoon blijft werken. Na de eerste minuut is 8 KB per seconde genoeg. Een heel grote upload van
+  32 MB heeft ongeveer 36 KB per seconde nodig, want na 15 minuten stopt Brievie ermee.
+- **Nieuwere versies van twee onderdelen.** Het back-upprogramma restic is nu 0.20.0 en de PDF-lezer
+  pypdfium2 is 5.16.1. In de nieuwe restic zijn bekende lekken gedicht. Je back-ups blijven werken en
+  je hoeft niets te doen.
+
+### Toegevoegd
+
+- **Waarschuwing als er geen goede back-up is.** Een serverbeheerder ziet op elke pagina een balk als
+  er geen back-up is ingesteld, als de instellingen voor de back-up niet kloppen, als de back-upmap
+  niet klaar is, als de back-up te laat is, als de laatste back-up mislukte of als er nog geen enkele
+  lukte. Bij een nieuwe installatie staat er rustig wanneer de eerste komt. Dat, en dat er geen
+  back-up is ingesteld, kun je verbergen tot je uitlogt of het tabblad sluit. Op de pagina Back-up
+  zelf staat de balk niet, want daar lees je het al.
+
+### Opgelost
+
+- **"Brieven zelf bevestigen" miste gewone termijnen.** Stond er "zes weken de tijd", "binnen 48 uur",
+  "per omgaande", "voor eind december" of een afspraak op een datum in een brief? Dan kon Brievie de
+  brief toch zelf bevestigen. Zonder taak stond hij daarna op "Afgehandeld". Ook een tweede termijn naast
+  een betaling kon wegvallen. Nu laat Brievie zo'n brief voor jou staan. En een
+  brief zonder een taak met een datum bevestigt Brievie nooit meer zelf, ook niet als er geen termijn
+  in staat. Een brief die alleen iets meldt, wacht dus altijd op jou. Er blijven meer brieven staan om
+  te controleren. De uitleg bij de autopilot zegt dit nu ook; je hoeft niet opnieuw akkoord te geven.
+  Bij een taak zonder datum zie je ook vaker "Datum nodig". Brieven die al bevestigd zijn, veranderen
+  niet. Gebruik je dit? Kijk dan brieven met "Automatisch door AI" nog eens na.
+- **Geen afzender of naam meer in de titel van het tabblad.** Een browser bewaart die titel in de
+  geschiedenis, ook nadat je bent uitgelogd. Bij een brief staat er nu "Brief", bij een eigen document
+  "Document" en bij een persoon "Persoon". Op de pagina zelf zie je de afzender of naam nog wel. Titels
+  die al in je geschiedenis staan, blijven daar tot je die wist.
+- **Het herstelblad zegt niet meer "Nog niet ingesteld" als je een back-upmap hebt.** Brievie weet
+  niet welke map van je computer dat is. Daarom staat er nu een regel waar je de map of schijf zelf
+  opschrijft. Heb je al een herstelblad? De sleutel daarop blijft goed. Schrijf de plek erbij.
+- **De handleiding noemt geen back-upcontrole meer die niet werkt.** `manage backup --check` wachtte
+  op een onderdeel dat niet draait als Brievie gestopt is.
+
 ## [0.10.3] - 2026-12-29
 
 Een lek in het verzendlogboek van de AI is gedicht. Gebruik je AI met meer mensen? Werk dan snel bij.

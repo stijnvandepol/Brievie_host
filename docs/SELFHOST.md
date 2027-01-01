@@ -1066,7 +1066,7 @@ x-hardening: &hardening
 
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.10.3
+    image: ghcr.io/stijnvandepol/brievie:0.10.4
     ports:
       - "${BRIEVIE_PORT:-8443}:8443"
     environment:
@@ -1848,7 +1848,7 @@ x-hardening: &hardening
 services:
   brievie:
     <<: *hardening
-    image: &image ghcr.io/stijnvandepol/brievie:0.10.3
+    image: &image ghcr.io/stijnvandepol/brievie:0.10.4
     ports: ["8443:8443"]
     environment:
       BRIEVIE_HOSTNAME: "192.168.1.2"
