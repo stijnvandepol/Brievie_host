@@ -5,7 +5,8 @@ import { setupServer } from "msw/node";
  * Answers every test may rely on without asking: a letter was sent nowhere and can be sent
  * nowhere (the letter page asks on every open), the AI send log is empty, the privacy
  * setting is the default Gemaskeerd and its sample sends nothing worth showing (the AI page
- * asks for these on every open). A test's own handler goes first.
+ * asks for these on every open). The back-up of the server is in order (every page of a server
+ * admin asks). A test's own handler goes first.
  */
 export const server = setupServer(
   http.get("*/api/v1/workspaces/:workspaceId/documents/:documentId/deliveries", () =>
@@ -24,6 +25,21 @@ export const server = setupServer(
       more_notice: "",
       notice_outdated: false,
       notice_version: 3,
+    }),
+  ),
+  http.get("*/api/v1/server/backup-status", () =>
+    HttpResponse.json({
+      destination: "folder",
+      last_success_at: "2026-11-23T02:31:00Z",
+      last_success_size_bytes: 12_400_000,
+      last_failure_at: null,
+      last_failure_reason: "",
+      last_check_at: null,
+      running: false,
+      late: false,
+      destination_ready: true,
+      first_backup_at: null,
+      running_too_long: false,
     }),
   ),
   http.post("*/api/v1/workspaces/:workspaceId/ai/privacy/sample", () =>

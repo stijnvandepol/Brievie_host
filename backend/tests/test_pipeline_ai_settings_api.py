@@ -323,13 +323,21 @@ def test_external_without_any_key_is_refused(admin: Client, ws_a: Workspace) -> 
 
 # --- settings that do not pass ---
 
+NOT_LOCAL = (
+    "Dit adres ligt niet op je eigen netwerk. Vul het IP-adres van je AI in, zoals 192.168.1.20."
+)
+
 
 @pytest.mark.parametrize(
     ("body", "message"),
     [
         (
-            {"mode": "local", "base_url": "https://example.com/v1", "model": "qwen"},
-            "Dit adres ligt niet op je eigen netwerk.",
+            {"mode": "local", "base_url": "https://93.184.215.14/v1", "model": "qwen"},
+            NOT_LOCAL,
+        ),
+        (
+            {"mode": "local", "base_url": "http://nas:99999/v1", "model": "qwen"},
+            "Dit adres van de AI-dienst klopt niet.",
         ),
         (
             {"mode": "external", "base_url": "http://llm.example.com/v1", "model": "m",
@@ -420,7 +428,7 @@ def test_local_refuses_addresses_that_only_look_private(
     response = put(admin, ws_a, {"mode": "local", "base_url": address, "model": "qwen"})
 
     assert response.status_code == 422
-    assert response.json()["message"] == "Dit adres ligt niet op je eigen netwerk."
+    assert response.json()["message"] == NOT_LOCAL
     assert stored(ws_a) is None
 
 

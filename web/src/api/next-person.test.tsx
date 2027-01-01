@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { hideBackupProblem, isBackupProblemHidden } from "../backup-warning";
 import { isDismissedPending, showDismissed } from "../duplicate-notice";
 import { showLetterGone, takeLetterGone } from "../lost-letter";
 import { requestSearch } from "../search-term";
@@ -22,7 +23,8 @@ import {
   workspace,
 } from "../test-utils";
 import { showUndo } from "../undo-trash";
-import { ApiFailure } from "./client";
+import { ApiFailure, api } from "./client";
+import { forgetPerson } from "./person";
 
 /*
  * Mara reads a private letter; then Bram signs in, in the same tab without a reload. Bram may
@@ -426,4 +428,222 @@ describe("the login screen after an expired session", () => {
       expect(app.history.location.href).toBe(`/w/${workspace.id}/mijn-post`);
     },
   );
+});
+
+/** Every upload waits for the test's answer; `sent` has the names of the files that left. */
+function holdUploads() {
+  const sent: string[] = [];
+  const answers = new Map<string, (answer: object) => void>();
+  const original = api.POST.bind(api);
+  vi.spyOn(api, "POST").mockImplementation(((
+    path: string,
+    init: { bodySerializer: () => FormData },
+  ) => {
+    if (!path.endsWith("/documents/files")) return original(path as never, init as never);
+    const { name } = init.bodySerializer().get("file") as File;
+    sent.push(name);
+    return new Promise((resolve) => answers.set(name, resolve as (answer: object) => void));
+  }) as typeof api.POST);
+  const answer = (name: string, body: object) => act(async () => answers.get(name)?.(body));
+  return {
+    sent,
+    accept: (name: string) => answer(name, { data: documentSummary, response: new Response() }),
+    refuse: (name: string) =>
+      answer(name, {
+        error: errorBody("not_authenticated", "Je bent niet ingelogd."),
+        response: new Response(null, { status: 401 }),
+      }),
+  };
+}
+
+describe("the upload queue of the person before", () => {
+  const names = [1, 2, 3, 4, 5].map((n) => `brief-${n}.pdf`);
+  const firstThree = names.slice(0, 3);
+  const ADDED = "Toegevoegd. Brievie leest de brief nu.";
+
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Mara adds five letters: three are on their way (the most at once), two wait. */
+  async function maraUploads() {
+    const uploads = holdUploads();
+    const app = open(`/w/${workspace.id}/archief`);
+    const files = names.map((name) => new File(["%PDF-1.4"], name, { type: "application/pdf" }));
+    await app.u.upload(await screen.findByTestId("letter-files"), files);
+    await waitFor(() => expect(uploads.sent).toHaveLength(3));
+    expect([...uploads.sent].sort()).toEqual(firstThree);
+    return { app, uploads };
+  }
+
+  async function finishTheFirstThree({ accept }: ReturnType<typeof holdUploads>) {
+    for (const name of firstThree) await accept(name);
+    await pause();
+  }
+
+  it("sends nothing more once somebody else signed in in another tab", async () => {
+    const { uploads } = await maraUploads();
+    session = "bram";
+    await uploads.accept("brief-1.pdf");
+    await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+    await finishTheFirstThree(uploads);
+    expect(uploads.sent).toHaveLength(3);
+    expect(document.body).not.toHaveTextContent("brief-");
+    expect(screen.queryByText(/niet geüpload/)).not.toBeInTheDocument();
+  });
+
+  const NOTE =
+    "Het uploaden stopte omdat je niet meer was ingelogd. 2 bestanden zijn niet geüpload. Kies ze opnieuw. Controleer ook of je andere bestanden zijn aangekomen.";
+
+  /** Only the person who chose the files hears how many did not go, and only once. */
+  async function hearsAboutTheRest(app: Opened, who: "mara" | "bram") {
+    if (who === "bram") {
+      expect(screen.queryByText(/niet geüpload/)).not.toBeInTheDocument();
+      return;
+    }
+    expect(await screen.findByText(NOTE)).toBeInTheDocument();
+    act(() => app.history.push(`/w/${workspace.id}/zoeken`));
+    await screen.findByRole("heading", { level: 1, name: "Zoeken" });
+    expect(screen.queryByText(/niet geüpload/)).not.toBeInTheDocument();
+  }
+
+  const nextInThisTab = [
+    ["bram", "Mijn post"],
+    ["mara", "Archief"],
+  ] as const;
+
+  // Also for Mara: the queue was forgotten with the rest at the login screen.
+  it.each(nextInThisTab)("sends nothing more after %s signs in in this tab", async (who, page) => {
+    const { app, uploads } = await maraUploads();
+    await sessionExpires();
+    await signIn(app, who);
+    await screen.findByRole("heading", { level: 1, name: page });
+    await finishTheFirstThree(uploads);
+    expect(uploads.sent).toHaveLength(3);
+    expect(document.body).not.toHaveTextContent("brief-");
+    await hearsAboutTheRest(app, who);
+  });
+
+  it.each(nextInThisTab)("that finds the session over tells only Mara (%s)", async (who, page) => {
+    const { app, uploads } = await maraUploads();
+    session = null;
+    // The queue asks who is signed in for the next file, and the page asks its lists again.
+    await uploads.accept("brief-1.pdf");
+    await screen.findByRole("heading", { level: 1, name: "Inloggen" });
+    await signIn(app, who);
+    await screen.findByRole("heading", { level: 1, name: page });
+    await hearsAboutTheRest(app, who);
+    expect(uploads.sent).toHaveLength(3);
+  });
+
+  it("tells Mara also when another page was open when the session ended", async () => {
+    const { app, uploads } = await maraUploads();
+    act(() => app.history.push(`/w/${workspace.id}/mijn-post`));
+    await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+    session = null;
+    await uploads.accept("brief-1.pdf");
+    await screen.findByRole("heading", { level: 1, name: "Inloggen" });
+    await signIn(app, "mara");
+    await screen.findByRole("heading", { level: 1, name: "Mijn post" });
+    await hearsAboutTheRest(app, "mara");
+    expect(uploads.sent).toHaveLength(3);
+  });
+
+  it("sends nothing more once the person is forgotten, as after signing out", async () => {
+    const { app, uploads } = await maraUploads();
+    act(() => forgetPerson(app.queryClient));
+    await finishTheFirstThree(uploads);
+    expect(uploads.sent).toHaveLength(3);
+    expect(document.body).not.toHaveTextContent("brief-");
+  });
+
+  it("stops at a refused session and says how many files to choose again", async () => {
+    const { uploads } = await maraUploads();
+    await uploads.refuse("brief-2.pdf");
+    await uploads.accept("brief-1.pdf");
+    await uploads.accept("brief-3.pdf");
+    expect(
+      await screen.findByText(
+        "Je bent niet meer ingelogd. 3 bestanden zijn niet geüpload. Log opnieuw in en kies ze opnieuw.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getAllByText(ADDED)).toHaveLength(2);
+    expect(screen.getAllByText("Niet geüpload.")).toHaveLength(3);
+    await pause();
+    expect(uploads.sent).toHaveLength(3);
+  });
+
+  it("sends every file while the same person stays signed in", async () => {
+    const { uploads } = await maraUploads();
+    for (const name of names) {
+      await waitFor(() => expect(uploads.sent).toContain(name));
+      await uploads.accept(name);
+    }
+    await waitFor(() => expect(screen.getAllByText(ADDED)).toHaveLength(5));
+    expect([...uploads.sent].sort()).toEqual(names);
+  });
+});
+
+describe("the back-up banner of a server admin", () => {
+  const REGION = { name: "Stand van de back-up" };
+
+  /** Mara is a server admin with a visible banner. Counts what others ask of the back-up. */
+  async function maraSeesTheBanner() {
+    const asked = { byOthers: 0 };
+    server.use(
+      http.get(`*${API}/me`, () => {
+        if (session === null) return ended();
+        return HttpResponse.json(session === "bram" ? bram : { ...mara, is_server_admin: true });
+      }),
+      http.get(`*${API}/server/backup-status`, () => {
+        if (session !== "mara") {
+          asked.byOthers += 1;
+          return HttpResponse.json(errorBody("forbidden", "Nee."), { status: 403 });
+        }
+        return HttpResponse.json({
+          destination: "none",
+          last_success_at: null,
+          last_success_size_bytes: null,
+          last_failure_at: null,
+          last_failure_reason: "",
+          last_check_at: null,
+          running: false,
+          late: false,
+          destination_ready: true,
+          first_backup_at: null,
+          running_too_long: false,
+        });
+      }),
+      http.post(`*${API}/auth/logout`, () => {
+        session = null;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const app = open(`/w/${workspace.id}/mijn-post`);
+    await screen.findByRole("region", REGION);
+    hideBackupProblem("first", mara.id);
+    return { app, asked };
+  }
+
+  async function nothingIsLeft(asked: { byOthers: number }) {
+    await screen.findByRole("button", { name: "Account: Bram" });
+    await pause();
+    expect(asked.byOthers).toBe(0);
+    expect(screen.queryByRole("region", REGION)).not.toBeInTheDocument();
+    expect(isBackupProblemHidden("first", mara.id)).toBe(false);
+  }
+
+  it("is gone for a member who signs in after Mara signed out", async () => {
+    const { app, asked } = await maraSeesTheBanner();
+    await app.u.click(screen.getByRole("button", { name: "Account: Mara" }));
+    await app.u.click(await screen.findByRole("button", { name: "Uitloggen" }));
+    await screen.findByRole("heading", { level: 1, name: "Inloggen" });
+    await signIn(app, "bram");
+    await nothingIsLeft(asked);
+  });
+
+  it("is gone for a member who signed in in another tab, without asking for them", async () => {
+    const { asked } = await maraSeesTheBanner();
+    session = "bram";
+    comeBack();
+    await nothingIsLeft(asked);
+  });
 });

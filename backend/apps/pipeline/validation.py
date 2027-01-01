@@ -417,6 +417,7 @@ _MONTHS = {
 }  # fmt: skip
 # The written month names `dates_in` reads, longest first, as a regex alternation.
 MONTH_NAMES_PATTERN = "|".join(sorted(_MONTHS, key=len, reverse=True))
+MONTH_NUMBERS: Mapping[str, int] = _MONTHS
 _ISO_DATE = re.compile(r"(?<!\d)(\d{4})-(\d{2})-(\d{2})(?!\d)")
 _NUMERIC_DATE = re.compile(r"(?<!\d)(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})(?!\d)")
 _NAMED_DATE = re.compile(
@@ -425,8 +426,20 @@ _NAMED_DATE = re.compile(
 )
 
 
+# The dotless i, the dotted I and the long s: `re.IGNORECASE` takes them for "i" and "s", but
+# no month name is spelled with them.
+_LOOKALIKES = str.maketrans({"\u0131": "i", "\u0130": "i", "\u017f": "s"})
+
+
+def plain_letters(text: str) -> str:
+    """The text with the letters a month pattern takes for "i" or "s" written as those, so
+    that a month it finds is always a month `MONTH_NUMBERS` knows."""
+    return text.translate(_LOOKALIKES)
+
+
 def dates_in(text: str) -> set[date]:
     """Every date written in `text` in a common Dutch form."""
+    text = plain_letters(text)
     candidates = [(int(y), int(m), int(d)) for y, m, d in _ISO_DATE.findall(text)]
     candidates += [(int(y), int(m), int(d)) for d, m, y in _NUMERIC_DATE.findall(text)]
     candidates += [

@@ -207,6 +207,25 @@ def test_the_rules_of_trigger_confirmed_run(ws_a: Workspace) -> None:
         assert DocumentLabel.objects.filter(document=document, label=label).exists()
 
 
+@pytest.mark.parametrize("deadline", [None, {"waarde": None, "bron": None, "zekerheid": 0.0}])
+def test_a_letter_without_a_dated_task_waits_for_a_person(
+    ws_a: Workspace, deadline: dict[str, object] | None
+) -> None:
+    """No task at all, or one without a date, in a letter that names no term (2026-12-30)."""
+    switch_on(ws_a)
+    text = "Belastingdienst\nDatum 3 november 2026\nUw aanslag is vastgesteld."
+    task = {"type": "betalen", "omschrijving": "Betaal de aanslag", "deadline": deadline}
+    document = new_document(ws_a, text)
+
+    run(ws_a, document, Answering({**ANSWER, "acties": [task] if deadline else []}))
+
+    waiting = stored(ws_a, document)
+    assert (waiting.status, waiting.confirmed_by_ai) == (Document.Status.NEEDS_REVIEW, False)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert set(waiting.extractions.values_list("provider", flat=True)) == {"fake"}
+        assert not Task.objects.filter(document=document).exists()
+
+
 def test_a_failing_rail_leaves_the_letter_for_review_with_its_proposals(ws_a: Workspace) -> None:
     switch_on(ws_a)
     answer = copy.deepcopy(ANSWER)

@@ -48,6 +48,7 @@ describe("a person's page", () => {
     );
     renderApp(detail(bram.id));
     expect(await screen.findByRole("heading", { level: 1, name: "Bram" })).toBeInTheDocument();
+    expect(document.title).toBe("Persoon - Brievie");
     const facts = screen.getByRole("region", { name: "Gegevens van Bram" });
     expect(facts).toHaveTextContent("Actief");
     expect(facts).toHaveTextContent("Lid");

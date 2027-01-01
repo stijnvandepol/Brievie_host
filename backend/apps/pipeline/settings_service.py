@@ -19,12 +19,19 @@ from django.utils.translation import gettext_lazy as _
 from apps.accounts.models import User
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
-from apps.common import crypto
+from apps.common import crypto, outbound
 from apps.pipeline.errors import PermanentError
 from apps.pipeline.masking import Category, MaskPolicy
 from apps.pipeline.masking import Preset as MaskPreset
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIConsentEvent, AISettings
-from apps.pipeline.providers import AnthropicProvider, LLMProvider, OpenAICompatibleProvider
+from apps.pipeline.own_network import OwnNetworkTransport, is_usable
+from apps.pipeline.providers import (
+    READ_SECONDS,
+    TOTAL_SECONDS,
+    AnthropicProvider,
+    LLMProvider,
+    OpenAICompatibleProvider,
+)
 from apps.workspaces.keys import workspace_key
 
 DEFAULT_SUPPLIER = "mistral"
@@ -240,6 +247,7 @@ def resolve(*, mode: str, base_url: str, model: str, supplier: str = DEFAULT_SUP
         raise AiSettingsError("unknown_supplier", f"Unknown supplier: {supplier!r}")
     if mode == AISettings.Mode.OFF:
         return Target(mode, AISettings.Api.OPENAI, "", "", "", "")
+    base_url = base_url.strip()
     api: str = AISettings.Api.OPENAI
     if mode == AISettings.Mode.EXTERNAL:
         api = preset.api
@@ -261,6 +269,8 @@ def resolve(*, mode: str, base_url: str, model: str, supplier: str = DEFAULT_SUP
         # A preset's name on somebody else's server would be a false statement.
         named = supplier if host == _host(preset.base_url) else CUSTOM_SUPPLIER
         return Target(mode, api, named, base_url, model, host)
+    if not is_usable(base_url):
+        raise AiSettingsError("address_invalid", "The address of the AI service is not valid.")
     if not is_on_own_network(base_url):
         raise AiSettingsError("not_local", "A local AI service must be on the own network.")
     if not model:
@@ -491,6 +501,8 @@ def autopilot_notice() -> str:
         "Brievie bevestigt een brief alleen als het de afzender, de datum en elke termijn "
         "in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in "
         "een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n"
+        "\n"
+        "Een brief zonder een taak met een datum bevestigt Brievie nooit zelf.\n"
         "\n"
         "Een brief die Brievie zelf bevestigt, krijgt ook de bewaartermijn van de werkruimte.\n"
         "\n"
@@ -1204,6 +1216,21 @@ def provider_for(workspace_id: UUID) -> LLMProvider | None:
         if api_key is None:
             raise PermanentError("ai_not_configured")
     provider: LLMProvider
+    if settings.mode == AISettings.Mode.LOCAL:
+        if settings.api != AISettings.Api.OPENAI:
+            # `resolve` never stores this: only the pinned client may be used here.
+            raise PermanentError("ai_not_configured")
+        local = OpenAICompatibleProvider(
+            base_url=settings.base_url,
+            api_key=api_key,
+            model=settings.model,
+            # Where the name leads is judged at every request, not here.
+            transport=OwnNetworkTransport(call_seconds=TOTAL_SECONDS, read_seconds=READ_SECONDS),
+        )
+        # Stored on every proposal, which every member reads: the address on the own
+        # network is nobody's business (as in `status`).
+        local.name = LOCAL_PROVIDER_NAME
+        return local
     if settings.api == AISettings.Api.ANTHROPIC:
         provider = AnthropicProvider(
             base_url=settings.base_url, api_key=api_key, model=settings.model
@@ -1212,10 +1239,6 @@ def provider_for(workspace_id: UUID) -> LLMProvider | None:
         provider = OpenAICompatibleProvider(
             base_url=settings.base_url, api_key=api_key, model=settings.model
         )
-    if settings.mode == AISettings.Mode.LOCAL:
-        # Stored on every proposal, which every member reads: the address on the own
-        # network is nobody's business (as in `status`).
-        provider.name = LOCAL_PROVIDER_NAME
     return provider
 
 
@@ -1228,12 +1251,16 @@ def _check_address(url: str) -> None:
     if len(url) > (AISettings._meta.get_field("base_url").max_length or 0):
         raise AiSettingsError("address_invalid", "The address of the AI service is too long.")
     try:
-        host = urlsplit(url).hostname or ""
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        # Read here, as `urlsplit` only judges a port when it is asked for.
+        if parts.port == 0 or ("[" in parts.netloc and not _is_ip_literal(host)):
+            raise ValueError
     except ValueError:
         raise AiSettingsError(
             "address_invalid", "The address of the AI service is not valid."
         ) from None
-    if host.startswith("[") or _is_ip_literal(host):
+    if _is_ip_literal(host):
         return
     labels = host.rstrip(".").split(".")
     if len(host) > _MAX_HOST or not all(_HOST_LABEL.fullmatch(label) for label in labels):
@@ -1280,33 +1307,10 @@ def is_cloud_model(model: str) -> bool:
 
 
 def is_on_own_network(url: str) -> bool:
-    """Whether `url` names a host that cannot be on the public internet.
-
-    A Compose service name (no dot), `localhost`, a `.local` name, or a literal
-    loopback or private address. Other names are refused: they could resolve
-    anywhere.
-    """
+    """Whether `url` may be the address of an AI on the own network: a loopback or private
+    address, by the same rule as the connection (`outbound.may_be_on_own_network`), or a name.
+    Where a name really leads is judged at every request (`apps.pipeline.own_network`)."""
     parts = urlsplit(url)
-    host = parts.hostname
-    if parts.scheme not in ("http", "https") or not host:
+    if parts.scheme not in ("http", "https"):
         return False
-    try:
-        address = ipaddress.ip_address(host)
-    except ValueError:
-        # Python only knows dotted IPv4, but the resolver httpx uses also reads
-        # `http://134744072` (8.8.8.8) or `http://0x7f000001` as an address. Such a
-        # host has no dot, so it would pass as a Compose service name and send the
-        # letters to any public address. Numeric hosts are therefore never names.
-        # (Other short forms such as `127.1` contain a dot and are refused below.)
-        if _NUMERIC_HOST.fullmatch(host):
-            return False
-        return "." not in host or host == "localhost" or host.endswith(".local")
-    if isinstance(address, ipaddress.IPv6Address):
-        # Addresses that carry a public IPv4 address inside count as private to Python.
-        if address.sixtofour is not None or address.teredo is not None:
-            return False
-        address = address.ipv4_mapped or address
-    # Link-local is where a cloud keeps its metadata service, never an AI service.
-    if address.is_link_local:
-        return False
-    return address.is_loopback or address.is_private
+    return outbound.may_be_on_own_network(parts.hostname or "")

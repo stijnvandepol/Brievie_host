@@ -284,6 +284,7 @@ def test_the_notice_says_what_the_user_must_know() -> None:
         "de afzender, de datum en elke termijn in de brief zelf",
         "een taak met een datum",
         "voor jou staan",
+        "Een brief zonder een taak met een datum bevestigt Brievie nooit zelf.",
         # it can still miss something
         "iets missen",
         "Lees dan zelf de brief",

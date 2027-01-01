@@ -246,9 +246,12 @@ def test_external_needs_https_and_a_key(ws_a: Workspace) -> None:
     "url",
     ["http://ollama:11434/v1", "http://192.168.1.20:11434/v1", "http://localhost:11434/v1",
      "http://127.0.0.1:11434/v1", "https://nas.local/v1", "http://[::1]:11434/v1",
-     "http://10.0.0.5/v1"],
+     "http://10.0.0.5/v1", "http://nas.lan:11434/v1", "http://host.docker.internal:11434/v1",
+     "https://ai.thuis.example.com/v1"],
 )  # fmt: skip
 def test_local_accepts_addresses_on_the_own_network(ws_a: Workspace, url: str) -> None:
+    # A name says nothing about where it leads: that is judged at every request, before
+    # anything is sent (`test_local_goes_through_the_pinned_client_only`).
     with workspace_context(ws_a.id, actor=SYSTEM):
         settings_service.configure(
             workspace_id=ws_a.id, mode="local", base_url=url, model="qwen", api_key=None
@@ -262,8 +265,9 @@ def test_local_accepts_addresses_on_the_own_network(ws_a: Workspace, url: str) -
 
 @pytest.mark.parametrize(
     "url",
-    ["https://api.mistral.ai/v1", "http://8.8.8.8/v1", "http://example.com/v1", "",
-     "ftp://ollama/v1", "http://[2a00:1450:4001::200e]/v1"],
+    ["http://8.8.8.8/v1", "http://[2a00:1450:4001::200e]/v1",
+     "http://0.0.0.0:11434/v1", "http://[::]:11434/v1", "http://198.18.0.1/v1",
+     "http://100.101.102.103:11434/v1"],
 )  # fmt: skip
 def test_local_refuses_addresses_outside_the_own_network(ws_a: Workspace, url: str) -> None:
     # Spec acceptance: no document content leaves the server with AI `local`.
@@ -271,6 +275,29 @@ def test_local_refuses_addresses_outside_the_own_network(ws_a: Workspace, url: s
         settings_service.configure(
             workspace_id=ws_a.id, mode="local", base_url=url, model="qwen", api_key=None
         )
+
+
+@pytest.mark.parametrize(
+    "url",
+    ["", "ftp://ollama/v1", "http://nas:0/v1", "http://nas:99999/v1", "http://nas:abc/v1",
+     "http://[v1.x]/v1"],
+)  # fmt: skip
+def test_an_address_that_cannot_be_called_is_not_valid(ws_a: Workspace, url: str) -> None:
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        for mode in ("local", "external"):
+            if mode == "external" and url in ("", "ftp://ollama/v1"):
+                continue  # The supplier's own address, and "an https address".
+            with pytest.raises(settings_service.AiSettingsError) as refused:
+                settings_service.resolve(
+                    mode=mode, base_url=url.replace("http:", "https:"), model="qwen"
+                )
+            assert refused.value.reason == "address_invalid", mode
+
+
+def test_spaces_around_an_address_are_left_out() -> None:
+    for mode, url in (("local", "http://nas:11434/v1"), ("external", "https://llm.example.com/v1")):
+        target = settings_service.resolve(mode=mode, base_url=f" {url}\n", model="qwen")
+        assert target.base_url == url
 
 
 CLOUD_MODELS = ["glm-4.6:cloud", "gpt-oss:120b-cloud", " Qwen3-Coder:480B-Cloud "]
@@ -304,12 +331,37 @@ def test_a_model_on_the_own_network_is_no_cloud_model(model: str) -> None:
 def test_local_is_checked_again_before_use(ws_a: Workspace) -> None:
     with workspace_context(ws_a.id, actor=SYSTEM):
         AISettings.objects.create(
-            workspace=ws_a, mode="local", base_url="https://api.mistral.ai/v1", model="m"
+            workspace=ws_a, mode="local", base_url="http://8.8.8.8/v1", model="m"
         )
         with pytest.raises(PermanentError) as excinfo:
             settings_service.provider_for(ws_a.id)
 
     assert excinfo.value.code == "ai_not_configured"
+
+
+def test_local_goes_through_the_pinned_client_only(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Audit 28-12, B3: the name passes when it is saved; where it leads is judged at each
+    request, before anything is sent."""
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        settings_service.configure(
+            workspace_id=ws_a.id, mode="local", base_url="http://ollama:11434/v1",
+            model="qwen", api_key=None,
+        )  # fmt: skip
+        built = settings_service.provider_for(ws_a.id)
+        assert built is not None
+        # The row changed behind our back: the other client knows no pin.
+        AISettings.objects.update(api="anthropic")
+        with pytest.raises(PermanentError, match="ai_not_configured"):
+            settings_service.provider_for(ws_a.id)
+
+    monkeypatch.setattr(
+        "apps.common.outbound.socket.getaddrinfo",
+        lambda *args, **kwargs: [(0, 0, 0, "", ("93.184.215.14", 11434))],
+    )
+    with pytest.raises(PermanentError, match="ai_address_refused"):
+        built.extract(ExtractionRequest("De brief"))
 
 
 def test_unknown_mode_is_refused(ws_a: Workspace) -> None:
@@ -331,10 +383,17 @@ LONG_HOST = "ollama-inference-gateway.huis-van-de-familie.example-lan.local"
 def test_local_refuses_numeric_host_forms(ws_a: Workspace, url: str) -> None:
     # A resolver reads these as IPv4 addresses (8.8.8.8, 127.0.0.1, ...), not as names.
     assert not settings_service.is_on_own_network(url)
-    with workspace_context(ws_a.id, actor=SYSTEM), pytest.raises(ValueError, match="network"):
+    with (
+        workspace_context(ws_a.id, actor=SYSTEM),
+        pytest.raises(settings_service.AiSettingsError) as refused,
+    ):
         settings_service.configure(
             workspace_id=ws_a.id, mode="local", base_url=url, model="qwen", api_key=None
         )
+    # httpx itself refuses four parts with a leading zero as an IPv4 address, so that one can
+    # never be called (`own_network.is_usable`, asked first); the other forms it takes as a name.
+    expected = "address_invalid" if url == "http://0177.0.0.1/v1" else "not_local"
+    assert refused.value.reason == expected
 
 
 @pytest.mark.parametrize(

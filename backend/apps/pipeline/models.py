@@ -154,7 +154,8 @@ class AIRequestLog(WorkspaceModel):
         EXCLUDED_LABEL = "excluded_label"
         # Kept from the service: the last check found something that may not leave.
         BLOCKED_BY_GUARD = "blocked_by_guard"
-        # The request was made but gave no usable answer: text may have left.
+        # The request was made but gave no usable answer: text may have left. Also when the
+        # address of the AI on the own network was refused (`ai_address_refused`): nothing left.
         FAILED = "failed"
 
     # No foreign key (as the audit log): a deleted workspace must not need DELETE here.

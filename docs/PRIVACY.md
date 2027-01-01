@@ -65,7 +65,7 @@ folder on or off, not the folder's name. The original is sealed before it is wri
 | AI setting of the workspace | What is sent, and where |
 |---|---|
 | `off` (default) | Nothing |
-| `local` | The BSN-masked text, with the names of the workspace's labels and the names and name variants of its persons, to an address inside your own network only (for example Ollama). A model with the tag `cloud` or `...-cloud` is refused: Ollama runs those on its own servers. Brievie sees only the name, so a copy of such a model under another name is not recognised; `OLLAMA_NO_CLOUD=1` on Ollama itself switches them off. The privacy preset does not apply. Never ids, rules or the page images |
+| `local` | The BSN-masked text, with the names of the workspace's labels and the names and name variants of its persons, to an address inside your own network only (for example Ollama). Brievie looks the name in the address up at every request and connects only to a private address (or the machine itself); a name that leads to the internet gets nothing, the letter fails (`ai_address_refused`) and the send log says `failed`. Tailscale's range (100.64.0.0/10) does not count as your own network. A model with the tag `cloud` or `...-cloud` is refused: Ollama runs those on its own servers. Brievie sees only the name, so a copy of such a model under another name is not recognised; `OLLAMA_NO_CLOUD=1` on Ollama itself switches them off. The privacy preset does not apply. Never ids, rules or the page images |
 | `external` | The letter as the workspace's privacy preset says (below; `masked` by default), to the AI service you configured (default: Mistral, Paris). Never ids, rules or the page images |
 
 The lists go along so the AI can choose labels and addressees from the workspace's own
@@ -156,7 +156,8 @@ network), the model, the privacy preset, whether it was sent, failed, kept back 
 stopped by the last check, per category how many values were masked (or what the last check
 found), and the version of the notice the consent was given under. Never text, names or the
 key. When a first try left and a second may not go any more, there is one row, `failed`: text did
-leave. A private letter kept back is always logged as private, never with its flag or label.
+leave. When the address of an AI on your own network leads off it, the row says `failed` too, though
+nothing was sent; the letter itself says why (`ai_address_refused`). A private letter kept back is always logged as private, never with its flag or label.
 Rows are removed after 180 days.
 
 One thing can still be guessed: when the workspace's log names a letter (it was made private,
@@ -294,8 +295,10 @@ confirm them by itself. That is automated processing without a person in between
   (`BRIEVIE_AI_AUTOPILOT_ALLOWED=false`, see SELFHOST).
 - **What the guard rails check.** A letter is confirmed only when the sender, the date
   and every deadline the AI gives are literally in the letter (with enough certainty), and
-  a letter that names a term (or an invoice due date) is left for a person unless every
-  action (every payment) has a date. A rule's proposal to put a person on a letter is
+  at least one task has a date: a letter that asks nothing, or whose tasks have no date,
+  always waits for a person. A letter that names a term also waits unless that term is the
+  date of a task and every task has a date; one with an invoice due date unless every
+  payment has a date. A rule's proposal to put a person on a letter is
   never applied. A rule's label only when the rule holds on what is settled (its words
   in the letterhead, a sender or type a person confirmed, labels and persons already on
   the letter), or when the AI picked the same label with a confidence of 0.800 or more;

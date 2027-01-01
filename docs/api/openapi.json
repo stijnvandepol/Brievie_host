@@ -876,6 +876,14 @@
             "title": "Destination Ready",
             "type": "boolean"
           },
+          "first_backup_at": {
+            "format": "date-time",
+            "title": "First Backup At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "last_check_at": {
             "format": "date-time",
             "title": "Last Check At",
@@ -917,6 +925,11 @@
           },
           "running": {
             "title": "Running",
+            "type": "boolean"
+          },
+          "running_too_long": {
+            "default": false,
+            "title": "Running Too Long",
             "type": "boolean"
           }
         },

@@ -292,15 +292,23 @@ DECISION_ANSWER: dict[str, object] = {
 # Names bezwaar without any word `mentions_term` knows.
 BARE_DECISION = (
     "Gemeente Utrecht\nDatum 3 november 2026\n"
-    "Uw aanvraag is afgewezen. U kunt bezwaar maken bij het college."
+    "Uw aanvraag is afgewezen. U kunt bezwaar maken bij het college.\n"
+    "Wij schrijven de leges af op 1 december 2026."
 )
+# The only task: a payment on the day the letter prints, so the autopilot may confirm it.
+_PAYS_DATED: dict[str, object] = {
+    "type": "betalen",
+    "omschrijving": "Betaal de leges",
+    "deadline": {"waarde": "2026-12-01", "bron": "1 december 2026", "zekerheid": 0.95},
+}
 
 
 def test_the_decision_still_refuses_a_letter_that_names_the_term() -> None:
-    # `decide_confirmation` is unchanged: the usual wording names the term, so the letter
-    # waits for a person (S 7 "Never automatic").
-    payload = ExtractionPayload.model_validate(DECISION_ANSWER)
-    text = "Gemeente Utrecht\nDatum 3 november 2026\n" + TEXT
+    # The usual wording names the term, so the letter waits for a person (S 7 "Never
+    # automatic"), also beside a task with a date.
+    answer = {**DECISION_ANSWER, "acties": [_PAYS_DATED]}
+    payload = ExtractionPayload.model_validate(answer)
+    text = BARE_DECISION + "\n" + TEXT
     values = validate(payload, text, today=date(2026, 11, 14))
     assert (
         decide_confirmation(payload=payload, values=values, text=text, today=date(2026, 11, 14))
@@ -311,9 +319,9 @@ def test_the_decision_still_refuses_a_letter_that_names_the_term() -> None:
 def test_the_autopilot_leaves_a_decision_naming_bezwaar_for_review(ws_a: Workspace) -> None:
     switch_on(ws_a)
     document = new_document(ws_a, BARE_DECISION)
-    # No actions at all: only the words of the letter stop it (see the control below).
+    # No action to object: only the words of the letter stop it (see the control below).
     answer = copy.deepcopy(DECISION_ANSWER)
-    answer["acties"] = []
+    answer["acties"] = [_PAYS_DATED]
     run(ws_a, document, Answering(answer))
     assert stored(ws_a, document).status == Document.Status.NEEDS_REVIEW
     assert _tasks(ws_a) == []
@@ -324,6 +332,6 @@ def test_the_same_letter_without_bezwaar_is_confirmed(ws_a: Workspace) -> None:
     switch_on(ws_a)
     document = new_document(ws_a, BARE_DECISION.replace("U kunt bezwaar maken", "Groet"))
     answer = copy.deepcopy(DECISION_ANSWER)
-    answer["acties"] = []
+    answer["acties"] = [_PAYS_DATED]
     run(ws_a, document, Answering(answer))
     assert stored(ws_a, document).status == Document.Status.DONE

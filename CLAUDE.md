@@ -43,6 +43,15 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   it rolls back its own writes. An error response (`ApiError`, Ninja `HttpError`,
   `Http404`) does not roll back the request transaction; only a 500 does.
 - No document content, tokens, passwords or BSNs in logs.
+- The AI of mode `local` connects only through `apps.pipeline.own_network` (the pinned client of
+  `apps.common.outbound`): the name is looked up once per request and only an address on the own
+  network is dialled. An address is judged by one rule when saved and when dialled
+  (`outbound.may_be_on_own_network`, `judge_own_network`); a name is judged only when dialled.
+- In the Caddyfile a general body is at most 64 KiB and complete before the api hears of it. An
+  operation that needs more gets its own handle, only when its auth runs before the body is read:
+  the uploads and `confirmDocument` (`tests/test_common_unread_body.py`).
+  Caddy serves `/assets/*` itself, only on the routes of `BRIEVIE_WEB_ROUTES` (`entry.web_routes`):
+  `PublicRouteGate` does not see those requests.
 - Text goes to an external AI service only with a recorded consent for that address
   (`AISettings.consented_base_url` and the history `AIConsentEvent`, both written only by
   `apps.pipeline.settings_service.configure`). An AI API key is write-only: no response
@@ -143,8 +152,12 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   failed; no confirm when applying failed; no confirm while the letter has an open
   duplicate pair (`duplicates.has_open_pair`) or the duplicate check failed.
 - `apps.pipeline.autopilot.decide_confirmation` and `mentions_term` stay pure: no database.
-  `mentions_term` blocks rather than guesses (linear-time regexes): a letter that names a term
-  stays a proposal unless it has actions and every one has a deadline. An invoice due date
+  `mentions_term` blocks rather than guesses (linear-time regexes). A letter without at least
+  one task that has a deadline is never confirmed (the hard rule). A letter is confirmed
+  only when every term it names is the deadline of a task (`_leaves_a_term`): a term without
+  a printed day ("binnen 14 dagen", "per omgaande") always stops it, a term with a day needs
+  a task on that day, and a letter with an action without a deadline may name no term, no
+  appointment and no other day in the future. An invoice due date
   needs a payment action, and every payment a deadline.
 - The autopilot applies `ai` picks from `AUTO_APPLY_FROM`, `name_match` picks from
   `PRESELECT_FROM`, and a rule's label proposal (history origin `rule_autopilot`) only

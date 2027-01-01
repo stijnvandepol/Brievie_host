@@ -25,6 +25,7 @@ import {
 import { ApiFailure, api, errorMessage, serverClockOffset } from "../api/client";
 import { forgetPerson } from "../api/person";
 import { menuCountsQuery, meQuery, visibilityQuery } from "../api/queries";
+import { BackupWarning } from "./backup-warning";
 import { Icon, type IconName } from "./icons";
 import { LanguageSwitch } from "./language-switch";
 import { NoticeBar } from "./notice-bar";
@@ -32,6 +33,7 @@ import { SearchField } from "./search-field";
 import { SecondFactorDueBanner } from "./second-factor-due";
 import { initials, MessageBar } from "./ui";
 import { UndoBar } from "./undo-bar";
+import { UnsentUploads } from "./unsent-uploads";
 import { WorkspaceSwitcher } from "./workspace-switcher";
 
 /** The workspace a page's title names, when the user has several (set by the workspace
@@ -42,7 +44,9 @@ export function PageTitleSuffix({ value, children }: { value: string; children: 
   return <TitleSuffix.Provider value={value}>{children}</TitleSuffix.Provider>;
 }
 
-/** Every page gets its own title (WCAG 2.4.2). */
+/** Every page gets its own title (WCAG 2.4.2). It says what kind of page it is, not which
+ * letter or person it shows: the browser keeps titles in its history after signing out. Only
+ * the workspace's name is added, for people with several. */
 export function usePageTitle(title: string) {
   const suffix = useContext(TitleSuffix);
   useEffect(() => {
@@ -543,6 +547,7 @@ export function Shell({
   workspace,
   allNotices = false,
   factorPage = false,
+  backupPage = false,
 }: {
   children: ReactNode;
   workspace?: NavWorkspace;
@@ -550,6 +555,8 @@ export function Shell({
   allNotices?: boolean;
   /** The page of the user's own two-step verification: it says itself by when. */
   factorPage?: boolean;
+  /** The page of the server's back-up: it says itself what is wrong. */
+  backupPage?: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -652,6 +659,10 @@ export function Shell({
               skip={factorPage || me?.second_factor_due ? FACTOR_REMINDER : NO_CODES}
             />
             {me?.is_server_admin ? <ServerClockWarning /> : null}
+            {me?.is_server_admin && !backupPage ? (
+              <BackupWarning key={me.id} userId={me.id} />
+            ) : null}
+            <UnsentUploads />
             {workspace ? <UndoBar workspaceId={workspace.id} /> : null}
             {children}
           </div>

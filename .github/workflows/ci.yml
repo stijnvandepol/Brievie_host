@@ -98,7 +98,7 @@ jobs:
       # as deploy/Dockerfile copies it (a text test compares the two).
       - name: restic from the image's pinned official image
         run: |
-          id=$(docker create restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35de6fd11b568fece3c9a4d510)
+          id=$(docker create restic/restic:0.20.0@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a)
           docker cp "$id:/usr/bin/restic" "$RUNNER_TEMP/restic"
           docker rm "$id"
           sudo install -m 0755 "$RUNNER_TEMP/restic" /usr/local/bin/restic
@@ -784,6 +784,7 @@ jobs:
           set -euo pipefail
           .github/scripts/routes-check.sh caddy
           .github/scripts/routes-check.sh listeners
+          .github/scripts/routes-check.sh slow "$RUNNER_TEMP/jar"
           .github/scripts/routes-check.sh session "$RUNNER_TEMP/jar"
           .github/scripts/routes-check.sh isolation-one
       - name: The documents tree, and the database (no TCP, the socket for group db only, peer per uid, modes)

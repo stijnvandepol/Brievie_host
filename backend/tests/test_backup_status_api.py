@@ -1,6 +1,6 @@
 """The back-up panel's endpoints: server admins, web session, nothing secret in an answer."""
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -42,7 +42,16 @@ def test_the_status_of_a_server_without_a_destination() -> None:
         "running": False,
         "late": False,
         "destination_ready": True,
+        "first_backup_at": None,
+        "running_too_long": False,
     }
+
+
+def test_the_status_says_when_the_first_back_up_comes(configured_folder: Path) -> None:
+    found = admin_client().get(STATUS).json()
+    assert found["late"] is True
+    first = datetime.fromisoformat(found["first_backup_at"])
+    assert timedelta(0) < first - timezone.now() <= timedelta(hours=25)
 
 
 def test_the_status_holds_no_path_address_or_credential(

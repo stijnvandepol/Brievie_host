@@ -7351,3 +7351,244 @@ address already in use", each time others (32 of 443 jobs on 21-23 December).
   host. That is Docker's default, and no check used another address.
 - **Not done:** stopping GitHub's proxy (it is part of their platform), another port than 443
   (the jobs prove the port that a moved install keeps), a retry.
+
+## 2026-12-29: A back-up warning on every page but its own
+
+- **For server admins only, from `getBackupStatus`** (audit 28-12, 03 B2); `web/src/backup-warning.ts`
+  derives the problem. A member's browser never asks: `checkPerson` empties the answer without asking
+  again. Asked every 5 minutes, every 30 seconds while a back-up runs, and on a page change only when
+  that pause is over, also after a failed try. The last answer stays when the server cannot be
+  reached; a 403 shows nothing.
+- **Two additive fields.** `first_backup_at`: the first night after the first account was made, while
+  it is still to come. Nothing records since when a destination is set, so an older installation that
+  gets its first one is warned at once until a back-up succeeds. `running_too_long`: the open run is
+  queued or running for more than 6 hours. The server judges it, so no browser clock counts, and the
+  answer itself changes when the time is over.
+- **"No destination" and "the first one is still to come" can be hidden, each on its own, for the
+  browser session** (`sessionStorage`, a user id only, cleared at sign-out): the first can be a choice,
+  the second is no problem yet. The rest never can.
+- **A folder that is not ready goes before late and failed**: it is their cause.
+- **No live role**: every page draws the banner anew, and a screen reader would repeat it.
+- **The recovery sheet has a line to write the folder on.** The container sees that `/backup` is a
+  mount, not which folder of the host it is; `BRIEVIE_BACKUP_DIR_HOST` still prints it.
+- **`manage backup --check` is out of SELFHOST.** The one-off queues the run for the keeper, which is
+  stopped then, and gives up after 120 seconds. A weekly check by the keeper is still open.
+
+## 2026-12-29: slow connections, and where the AI on the own network is
+
+Audit of 28-12, report 05, B1 and B3.
+
+### Slow connections
+
+The api answers 8 requests at once (gthread, 2 x 4). Caddy passed a body on as it came in, and its
+own idle time (1 minute) starts again at every byte, so eight sign-ins of one byte a minute stopped
+everybody, without an account. Values, all in `deploy/Caddyfile` (Caddy 2.11.9):
+
+- **A general body is at most 64 KiB, and complete before the api hears of it** (`max_size 65536`,
+  `request_buffers 65537`: a full buffer is passed on without waiting for the rest). A larger one gets
+  413 `payload_too_large` from Caddy, at once when its length is declared. Not 2.6 MB, the api's own
+  limit (the first version): one HTTP/2 connection may have 250 streams, so it could hold 650 MB, in
+  the container that PostgreSQL shares; now 16 MiB. Caddy 2.11.9 has no option for the number of
+  streams (`httpcaddyfile/serveroptions.go`). Not a 64 KiB buffer under the old limit either (the
+  second version): eight sign-ins that stopped after 64 KiB still held every request.
+- **What was checked in `docs/api/openapi.json`:** all 73 operations with a JSON body, in characters.
+  `createIntegration` and `updateIntegration` about 25,000 (a CA certificate of 20,000);
+  `runRuleOnDocuments` 500 ids, about 20,000 (the service's limit, the contract has none);
+  a rule with 20 conditions about 10,000; `handleDocument`, `markDocumentsRead` and `reorderRules` 200
+  ids, about 8,600; every other one below 4,000. `test_every_other_request_fits_the_general_limit` counts them again for each new operation.
+- **Exceptions, with a handle of their own:** the two uploads, and `confirmDocument` with the old limit
+  (`BRIEVIE_MAX_BODY_BYTES`): `deadline_quote` has no maximum, and a full form with quotes of 500
+  characters is about 62 KB. Safe, as their auth runs before the body is read: Ninja's `_run_checks`
+  comes before `_get_values`, `SessionAuth` and `DeviceTokenAuth` read headers only, and no middleware
+  reads a body (`tests/test_common_unread_body.py`, with a body that fails when it is read).
+- **Caddy serves `/assets/*` itself** (`file_server`, `/app/webdist` in the same image). Django did,
+  and eight clients that asked for the largest script and read nothing held every request. Not
+  `response_buffers`: that is memory for anyone who asks. The headers stay those of WhiteNoise and
+  Django. A file that is not there goes to the api, so no 404 gets the header that keeps it for years.
+  `PublicRouteGate` does not see these requests, so entry derives `BRIEVIE_WEB_ROUTES` from
+  `BRIEVIE_PUBLIC_WEB`: with the web closed outside, the public route still gets the api's 403.
+  `/static/*` (Django's own files, 1 MB and more, used only by a developer's docs) answers 404.
+- **`read_header 15s`** (default 1 minute). It bounds the TLS handshake too, so not shorter: a busy NAS.
+- **`read_body_idle 30s 8192`**: 30 seconds, then 8 KiB/s on average from the start.
+- **Uploads: `read_timeout 1m 8192`, not buffered.** 32 MiB for anyone who asks would trade a
+  stopped api for a full memory. A slow upload does hold a request of the api, but only for a caller
+  with a session or a device token: `SessionAuth` and the token refuse an unknown one before the body
+  is read. A weak uplink of 256 kbit/s is about 31 KiB/s, four times the rate asked; the full 32 MiB at
+  exactly the rate would take 69 minutes, but the database ends a transaction that is idle for 15
+  minutes, so a 32 MiB upload needs about 36 KB/s. Not changed here.
+- **No `read_body` and no `write`**: hard limits would cut a large scan and the download of an export.
+  `write_idle` (1 minute per 64 KiB) and `idle` (5 minutes, holds no request of the api) stay at
+  Caddy's defaults. There is no long poll and no event stream in the API.
+- **Proof:** `routes-check.sh slow` (job `one-stack`): 16 readers of the largest script that read
+  nothing, 16 bodies of 70,000 bytes that then stop (413 at once), 64 stalled or trickling requests, a
+  normal request in between, all the slow requests ended by Caddy, and a slow upload of 75 s by a
+  member that is not cut.
+
+Open:
+
+- **Somebody without an account can still fill the memory** with many connections, each with bodies of
+  64 KiB that never end: Caddy has no limit on the number of connections, and the container has no
+  memory limit by default (audit B6). SELFHOST section 22 advises one; the compose file does not set
+  it, as that would change existing installs.
+- **A signed-in member** can hold requests with uploads at the lowest rate, or by reading page images
+  and exports slowly.
+
+### The AI on the own network
+
+- **`local` goes through the pinned client of the integrations.** `is_on_own_network` accepted a name
+  without a dot and `.local` unseen; `apps.pipeline.own_network` now looks it up once per request and
+  dials only an answer on the own network (`outbound.judge_own_network`). It is an httpx transport, so
+  the provider's request, deadline and errors did not change. No new dependency.
+- **One rule for an address, when saved and when dialled** (`outbound.may_be_on_own_network` and
+  `judge_own_network`, with a parity test). Before, `0.0.0.0` and `198.18.0.1` were saved and then every
+  letter failed. **Any name may be saved** (`nas.lan`, `host.docker.internal`): the connection decides,
+  so a public name is saved too and then sends nothing. What the connection cannot use at all (port 0
+  or 99999, `[v1.x]`) is refused as an address that is not valid; spaces around it are left out.
+- **Own network** is loopback, RFC 1918 and unique local IPv6. Not link-local, the place of a cloud's
+  metadata service. Loopback stays allowed, unlike for an integration: `localhost` was accepted, and
+  development uses it.
+- **One address at home is enough**, unlike for an integration, where every answer must pass. A device
+  at home often has a public IPv6 address in DNS too; only its private addresses are dialled, in order,
+  the next one when there is no connection. The promise holds, as the connection is what counts.
+- **Open product choice: 100.64.0.0/10.** It is Tailscale's range, and also that of internet providers
+  (CGNAT), where another customer may answer. Refused for now, as it was when saving; an integration
+  may still use it. Whoever runs the AI on another machine over Tailscale cannot use mode `local`.
+- **Refused is permanent, `ai_address_refused`, and tells why**: on the letter, with a button to read
+  it again. In the send log it is `failed`, which says that text may have left although nothing did:
+  an outcome of its own needs a migration, which 0.10.4 does not have (the entry on 0.10.4 below). A name without any answer stays `ai_unavailable` and is tried again.
+- **Judged at the request, not when saving.** A lookup in the web request would say something about
+  another moment, and holds a transaction open.
+- **`external` keeps its own clients.** It needs https with a checked certificate and an agreement for
+  the address, and a literal private address is refused when it is saved. A *name* that leads to a
+  private address is not refused: that can be a gateway in the house, and the text then goes less far
+  than the notice says. Refusing it is a product decision.
+- **httpx no longer logs addresses** (INFO, the whole URL of every request).
+- An answer of a local service is cut at 2 MiB (then unusable). An external one has no cap yet.
+
+Known limit: an administrator of a workspace can still make Brievie post to devices in the house and
+see from the failure code whether something answers; that is what "AI on the own network" does.
+
+Supersedes: "resolving AI hosts ... before each call" (content L2, 2026-11-20) for `local`, and
+"aligning them is a follow-up" (slice 3) for `local`.
+
+## 2026-12-29: restic 0.20.0 and pypdfium2 5.16.1, 25 Trivy exceptions gone
+
+- **restic 0.20.0** (2026-11-19, the newest release) replaces 0.19.1, again from the official image
+  pinned by index digest, in `deploy/Dockerfile` and in CI's job `backend-tests`. It is built with
+  Go 1.27.4 (the `GO_VERSION` of the builder image that its provenance names) and
+  `golang.org/x/net` 0.62.0. The repository format stays version 2, and the release notes change no
+  option, default or exit code that `apps.backup` uses. `restore` now refuses a snapshot whose
+  names could make it write outside `--target` (restic #22180).
+- **25 of the 30 exceptions** in `.trivyignore.yaml` are removed: for each, the version in 0.20.0 is
+  at or past the fixed version that OSV gives. Kept, with the same date (2027-01-31) and the same
+  reasons as on 2026-12-16: CVE-2026-97044, -97047, -97048, -97049 and -97053 (fixed in Go 1.27.5
+  and x/net 0.64.0).
+- **New: CVE-2026-97050** (`encoding/json`, HIGH, Go 1.27.0 up to 1.27.4, fixed in 1.27.5). 0.19.1 with
+  Go 1.26 did not have it; 0.20.0 does. Hostile JSON can make decoding use CPU and memory out of
+  proportion to its size. **Accepted by the owner on 2026-12-30**, in `.trivyignore.yaml` until
+  2027-01-31 like the other five: restic decodes JSON only from the back-up destination (the key
+  files as they are, everything else after decryption with the repository key), so it takes a
+  hostile or taken-over destination, the cost is one restic run of the keeper or admin, and such a
+  destination can already refuse every run. Not checked: how much memory one such run can take
+  before the container's limit stops it.
+- **pypdfium2 5.16.1** (2026-12-26) replaces 5.15.2: PDFium goes from build 8138 to 8230. It had no
+  exception in the scan and no advisory on OSV; an advisory for the PDFium inside it need not
+  appear there, so it is updated without waiting for one.
+- Supersedes "a bump does not fix them; the pin stays" (2026-12-16): still true for those five, but
+  the bump does fix the other 25.
+
+## 2026-12-28: The autopilot confirms only when every term is a task
+
+An audit ran ordinary sentences through `decide_confirmation`: "zes weken de tijd", "binnen 48 uur",
+"voor eind december" and an appointment on a date were confirmed, and a second term beside a payment
+was lost. The notice already promised that such a letter waits; its text and version stay. (The
+entry of 2026-12-30 below adds the hard rule, and with it a sentence to the notice.)
+
+- **Every term must be the deadline of a task** (`autopilot._leaves_a_term`), instead of counting terms
+  against tasks: a count passes two tasks on the first day while the second term is lost, and counts a
+  day named twice as two. A term without a printed day ("binnen 14 dagen") always stops the letter, as
+  a task's deadline is always a printed date.
+- **Any day in the future** stops a letter without actions or with an action without a deadline. Beside
+  dated tasks only it must be a term: a day after a term word, or any day in a letter that names an
+  appointment. "Per 1 januari wijzigt ons tarief" beside a dated payment does not stop it.
+- **A date without a year** that passed at most 120 days ago is that day ("uw brief van 2 november");
+  any other is read as the next one, except after "uw brief van" and the like: that day was.
+- **A term counts from the letter's date**, not from today: a letter that waited may hold one that has
+  passed. On the letter's own date the term word must stand on the same line, as in a table that date
+  often comes right under "Vervaldatum". A table read as one line ("Factuurdatum Vervaldatum 3 november")
+  cannot be told from a term and waits.
+- **A day that does not exist** ("vóór 31 november") after a term word is a term no task has: a misread.
+- **A hyphen at the end of a line** may break a word ("bin-/nen") or not ("Let op-/binnen 14 dagen"). The
+  letter is read both ways, and a term in either counts.
+- **`term_phrase` quotes the new terms too** ("Datum nodig"), not a demand to act at once or an
+  appointment: those hold no date to fill in. "Over twee weken" and "voor vrijdag" only when the letter
+  names no other term, and "t/m vrijdag" or "termijnbedrag" only when there is nothing else at all.
+- **Known costs.** These wait now, also with a correctly dated payment: an invoice that says "binnen 14
+  dagen" beside its printed due date or has a period "t/m" a day ahead, "over 12 maanden", "u heeft 2
+  jaar garantie", "al 25 jaar voor u", "zo snel mogelijk" about the sender, and "vandaag", "morgen",
+  "volgende week" or a part of a weekday ("dinsdagavond") in any sentence. A weekday with a day and no
+  year after a term word ("uiterlijk dinsdag 1-12") waits too, also when the payment is due that very
+  day. Without a dated task also "bel voor een afspraak" and a day ahead that asks nothing.
+- **Known misses.** Of 128 hard sentences written to break it, 36 still confirm without a task and 59 beside
+  a dated payment (97 and 128 before). By class:
+  - a bare period: "ligt zes weken ter inzage", "de opzegtijd is een maand", "na acht weken verhoogd";
+  - an event instead of a day: "voor de kerstvakantie", "voor de ingangsdatum", "tot het nieuwe jaar";
+  - a bare weekday or count: "kom maandag", "for Friday", "by Friday, 5 pm", "na 14 dagen";
+  - vague words: "tijdig", "eerstdaags", "binnen korte tijd", "betaal nu";
+  - a form of a date that is not read: "15/1", "uiterlijk 18.12", "uiterlijk vr. 18e", "Vr. dec 18", "Friday, 18e", "15-01 09:45", "geldig tot 01/2027", "de vijftiende
+    januari", "in januari";
+  - damage by OCR: "b1nnen", "binnen14", "15 januarl", "15-O1-2027", and a word broken by a soft hyphen or U+2010;
+  - beside a dated payment also every day ahead without a term word ("wij schrijven het rond 28 november
+    af", "verwacht op 15 januari"), and two duties on one day of which the AI found one.
+
+## 2026-12-30: The autopilot never confirms a letter without a dated task
+
+The owner chose the hard rule: **a letter without at least one task that has a deadline is never
+confirmed by the autopilot** (`autopilot.decide_confirmation`). It comes on top of the term patterns of
+2026-12-28, which stay as they are, and of every other rail.
+
+- **Why.** With the patterns alone, 36 of the 128 hard sentences still confirmed with no task, or with
+  one without a date: the letter then shows as handled and nobody sees the term. More patterns do not
+  end that; asking for a dated task does.
+- **Measured.** Those 36 sentences are in the tests now (`UNREAD_TERMS`), each without a task and with an
+  undated one: none confirms (`test_a_term_no_pattern_reads_never_confirms_without_a_dated_task`).
+- **What it does not solve.** Beside a dated task the known misses of 2026-12-28 remain: the 59 of 128
+  beside a dated payment were not touched and not measured again.
+- **Also not solved: the rule asks for a date, not for the right one.** A task whose deadline the AI
+  read from an unrelated date in the letter meets it. Found in review (2026-12-30), both confirmed
+  before this change too: a task dated on the letter's own date ("Datum 14 november 2026") beside
+  "Het plan ligt zes weken ter inzage" on a letter read that same day, and a task on "Per 1 januari 2027
+  wijzigt ons tarief" beside "Opzeggen kan nog tot het nieuwe jaar". Not in a test yet.
+- **Cost, accepted.** A letter that only informs, and a letter whose only tasks have no date, always wait
+  for a person, also when they name no term at all
+  (`test_a_letter_without_a_dated_task_waits_also_when_it_names_no_term`).
+- **The notice** says it in one sentence. `AUTOPILOT_NOTICE_VERSION` stays 3: the autopilot does less
+  than what was agreed to, not more, so nobody has to agree again.
+- **`_leaves_a_term` keeps its check for a letter without tasks.** It cannot be reached now, but
+  without it the function would skip its strictest check for such a letter.
+
+## 2027-01-01: 0.10.4: repairs without the page AI and privacy
+
+0.10.4 is 0.10.3 with the repairs of `main` (pull requests 210, 212, 213, 214 and 216), on the branch
+`release/0.10.4`. The page "AI en privacy" (202 and 204) waits until a lawyer has read its notice, so
+none of its code, texts, endpoints or migrations is here.
+
+- **No migration.** On `main` the send log has the outcome `address_refused` (`pipeline/0014`), and that
+  migration follows the page's own. Here a refused address of an AI on the own network is logged as
+  `failed`, whose text says "De tekst kan wel verstuurd zijn": too careful, as nothing was sent. The
+  letter has the failure code `ai_address_refused` (a free text field) and says what to do. Not
+  `blocked_by_guard`: that says personal data was found. As every `failed` row, each administrator
+  sees it, also about a letter they may not read; it tells no more than a `sent` row would. An update
+  to a later release runs the migrations of `main` after `pipeline/0010`; rows already written keep
+  `failed`.
+- **Self-confirm** has the hard rule and the term patterns. Not that it needs the AI tasks for actions,
+  payment and persons: those choices are on the page. 0.10.3 always asks for all of them.
+- **Left behind with the page, found in review:** on `main` the autopilot confirms nothing when the
+  answer leaves out `op_naam_van` or `nieuwe_personen` (part of 202). Here, as in 0.10.3, a missing
+  field reads as an empty list, so a model that skips the addressee can still get a letter confirmed.
+  Not ported: it is the page's change and was not tried on this code. It comes with the page.
+- **Notices.** The notice for an external AI service is the one of 0.10.3 (version 3). The autopilot
+  notice gains the one sentence of 2026-12-30 and stays version 3.
+- **Shard weights** of test files that exist only on `main` are left out.
+- **Already in 0.10.3:** the CI repair for port 443 (199). **Left out:** the contract test against 0.10.2
+  (215), which changes nothing in the product.
