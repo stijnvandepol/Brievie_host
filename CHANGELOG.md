@@ -36,8 +36,9 @@ Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
   de brief. Bij de brief staat dan waarom. In het verzendlogboek staat bij zo'n brief alleen "Geen
   bruikbaar antwoord. De tekst kan wel verstuurd zijn.", maar dan is er niets verstuurd. Vul in dat
   geval het IP-adres van je AI in, op de pagina AI, en kies bij de brief "Opnieuw proberen". Die knop
-  staat nu bij elke brief die Brievie niet kon lezen, als je de brief mag wijzigen. Je kunt nu ook een
-  naam als `nas.lan` of `host.docker.internal` invullen. Een Tailscale-adres (100.64 tot en met
+  staat nu bij elke brief die Brievie niet kon lezen. Je kunt nu ook een naam als `nas.lan` of
+  `host.docker.internal` invullen. Let op: Brievie slaat nu elke naam op, ook een die naar internet
+  wijst. Dat merk je pas bij de eerste brief, die dan mislukt. Een Tailscale-adres (100.64 tot en met
   100.127) telt nog niet als eigen netwerk.
 - **Het adres van je AI staat niet meer in het log.** Stond er een wachtwoord in dat adres, dan kwam
   dat ook in het log.

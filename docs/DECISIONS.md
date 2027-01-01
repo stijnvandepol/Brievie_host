@@ -7583,6 +7583,10 @@ none of its code, texts, endpoints or migrations is here.
   `failed`.
 - **Self-confirm** has the hard rule and the term patterns. Not that it needs the AI tasks for actions,
   payment and persons: those choices are on the page. 0.10.3 always asks for all of them.
+- **Left behind with the page, found in review:** on `main` the autopilot confirms nothing when the
+  answer leaves out `op_naam_van` or `nieuwe_personen` (part of 202). Here, as in 0.10.3, a missing
+  field reads as an empty list, so a model that skips the addressee can still get a letter confirmed.
+  Not ported: it is the page's change and was not tried on this code. It comes with the page.
 - **Notices.** The notice for an external AI service is the one of 0.10.3 (version 3). The autopilot
   notice gains the one sentence of 2026-12-30 and stays version 3.
 - **Shard weights** of test files that exist only on `main` are left out.
