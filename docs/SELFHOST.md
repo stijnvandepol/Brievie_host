@@ -151,7 +151,8 @@ for a really new, empty disk, or a folder Brievie never prepared,
 `docker compose exec brievie brievie-manage backup_init --new-disk` (add `--allow-same-disk` for
 a folder on the disk of the data). The web interface (Account, Back-up) and `backup_status` say
 from the start that the folder is not ready; after a `backup_init` that succeeds they no longer
-do. A restore of an older back-up brings its settings
+do, and they no longer show the error of a night the folder was not ready. Any other error
+stays until a back-up succeeds (`backup_status` keeps showing the last one). A restore of an older back-up brings its settings
 copy back, so a new, empty disk after a restore needs `--new-disk` too.
 For a folder it also leaves a marker file there, and every later back-up refuses a folder
 without it. That is on purpose: a disk that is not plugged in would otherwise leave an empty

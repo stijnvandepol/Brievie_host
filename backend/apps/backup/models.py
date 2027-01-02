@@ -11,8 +11,8 @@ class BackupRun(BaseModel):
     class Kind(models.TextChoices):
         BACKUP = "backup"
         CHECK = "check"
-        # `backup_init` prepared the back-up folder: never a back-up, only `destination_ready`
-        # reads it.
+        # `backup_init` prepared the back-up folder: never a back-up. Always written as
+        # succeeded, never open or failed: some readers of runs do not ask for the kind.
         INIT = "init"
 
     class Status(models.TextChoices):

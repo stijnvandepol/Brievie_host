@@ -106,10 +106,10 @@ def destination_ready(word: str) -> bool:
     if since is None:
         return True
     moment = datetime.fromtimestamp(since, tz=UTC)
-    prepared = BackupRun.objects.filter(kind=BackupRun.Kind.INIT, destination_kind="folder")
+    succeeded = _real_backups().filter(status=BackupRun.Status.SUCCEEDED)
     return any(
-        runs.filter(status=BackupRun.Status.SUCCEEDED, finished_at__gt=moment).exists()
-        for runs in (prepared, _real_backups())
+        runs.filter(finished_at__gt=moment).exists()
+        for runs in (services.prepared_folders(), succeeded)
     )
 
 
@@ -137,7 +137,7 @@ def status(*, now: datetime | None = None) -> WebStatus:
     word = _destination_word()
     backups = _real_backups()
     success = backups.filter(status=BackupRun.Status.SUCCEEDED).first()
-    failure = backups.filter(status=BackupRun.Status.FAILED).first()
+    failure = services.current_failures(backups).first()
     # A failure older than the last success is history, not news.
     if failure is not None and success is not None and failure.created_at < success.created_at:
         failure = None

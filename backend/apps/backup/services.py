@@ -13,7 +13,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import DatabaseError, connection, transaction
-from django.db.models import F, Value
+from django.db.models import F, QuerySet, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from procrastinate.contrib.django.models import ProcrastinateJob
@@ -943,6 +943,26 @@ def _destination_kind_for_status() -> str:
         return "?"
 
 
+def prepared_folders() -> QuerySet[BackupRun]:
+    """The times `backup_init` prepared the back-up folder (`_record_prepared_folder`)."""
+    return BackupRun.objects.filter(
+        kind=BackupRun.Kind.INIT,
+        status=BackupRun.Status.SUCCEEDED,
+        destination_kind="folder",
+    )
+
+
+def current_failures(runs: QuerySet[BackupRun]) -> QuerySet[BackupRun]:
+    """The failed runs among `runs`, without those a later `backup_init` solved: a folder that
+    was not ready. No other failure is solved by it. The page and `backup_status` both ask
+    this."""
+    failed = runs.filter(status=BackupRun.Status.FAILED)
+    prepared = prepared_folders().order_by("-finished_at").first()
+    if prepared is None:
+        return failed
+    return failed.exclude(reason_code="destination_not_ready", finished_at__lt=prepared.finished_at)
+
+
 def status_summary() -> BackupStatus:
     # An update's fallback is no back-up: it never counts, fails or is interrupted here.
     runs = BackupRun.objects.exclude(destination_kind=UPDATE_FALLBACK_KIND).order_by("-created_at")
@@ -962,7 +982,7 @@ def status_summary() -> BackupStatus:
         last_check=runs.filter(
             kind=BackupRun.Kind.CHECK, status=BackupRun.Status.SUCCEEDED
         ).first(),
-        last_failure=runs.filter(status=BackupRun.Status.FAILED).first(),
+        last_failure=current_failures(runs).first(),
         last_interrupted=interrupted.first(),
         open_run=runs.filter(status__in=OPEN_STATUSES).first(),
     )

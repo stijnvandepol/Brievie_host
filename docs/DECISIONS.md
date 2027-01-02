@@ -7841,12 +7841,21 @@ none of its code, texts, endpoints or migrations is here.
   succeeded (see 2026-12-21, B3). The command now leaves a succeeded `BackupRun` of the new kind
   `init`, which the keeper may already write, and `destination_ready` accepts one that finished
   after the flag was set. It is written only after the marker, only for a folder and never for an
-  update's fallback. It is no back-up: every reader asks for the kind `backup` or `check`, and the
-  policy text ("Er is nog geen back-up") leaves it out. The migration changes choices only. The
+  update's fallback. It is no back-up, and the policy text ("Er is nog geen back-up")
+  leaves it out. Not every reader asks for a kind: `status_summary` (last failure, interrupted and
+  open run), `close_interrupted_runs` after a restore and `_earlier_backup` of an update do not.
+  They are safe because an `init` row is always succeeded, has no label and is never open or
+  failed. So nobody may write a failed or open `init` row. The migration changes choices only. The
   automatic preparation of a start writes none: that start looks at the folder itself. When the row
   cannot be written, the command still succeeds and the old behaviour remains.
   Rejected: only explaining the wait in the text (the page would still say something untrue), and
   letting the command remove the flag (it has no right to, on purpose).
+- **That `backup_init` also ends the failure of a night without the folder.** A failed run with the
+  reason `destination_not_ready` is history once a succeeded `init` row finished after it; otherwise
+  the page kept telling the administrator to run the command they had just run. Only that reason:
+  any other failure stays, also an older one that the `destination_not_ready` failure had covered,
+  because no back-up succeeded since. One rule, `services.current_failures`, for the page and for
+  `backup_status`.
 - **A body that stalls keeps the bare status 499.** `read_body_idle` ends it, and over HTTP/1.1 the
   client gets `499` without a body instead of `{"code", "message"}`. Read in the source of Caddy
   2.11.9 and Go's `net/http`, not tried: the failed read cancels the request's context, the

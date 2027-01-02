@@ -94,7 +94,8 @@ de AI op pauze.
   je na ongeveer tien keer opslaan een paar minuten wachten. Je kunt nu dertig keer opslaan in tien
   minuten.
 - **De melding "De back-upmap is niet klaar" verdwijnt na `backup_init`.** Zette je een nieuwe schijf
-  klaar? Dan bleef die melding staan tot de eerste back-up gelukt was.
+  klaar? Dan bleef die melding staan tot de eerste back-up gelukt was. De fout van een nacht waarin de
+  map niet klaar was, verdwijnt nu ook. Andere fouten blijven staan.
 
 ## [0.10.4] - 2027-01-01
 
