@@ -46,6 +46,7 @@ class Command(BaseCommand):
                 allow_same_disk=bool(options["allow_same_disk"]),
                 fallback=bool(options["update_fallback"]),
                 new_disk=bool(options["new_disk"]),
+                record_run=True,
             )
         except BackupError as error:
             raise CommandError(error.message) from error

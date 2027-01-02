@@ -3,6 +3,7 @@ Task 12). Piet manages Jan (a person without an account) in the office."""
 
 import pytest
 
+from apps.backup.models import BackupRun
 from apps.documents import visibility
 from apps.documents.models import Document
 from apps.people.models import Person
@@ -90,3 +91,13 @@ def test_policy_text_names_every_viewer_with_manager() -> None:
         visibility_settings.policy_facts(o.workspace, policy, o.finance.id), audience="member"
     )
     assert any("wiens post iemand beheert" in line for line in member_lines)
+
+
+def test_a_prepared_back_up_folder_is_no_back_up_in_the_policy_text() -> None:
+    o = office()
+    policy = visibility_settings.snapshot(o.workspace)
+    done = BackupRun.Status.SUCCEEDED
+    BackupRun.objects.create(kind=BackupRun.Kind.INIT, status=done)
+    assert not visibility_settings.policy_facts(o.workspace, policy, o.admin.id).has_backup
+    BackupRun.objects.create(kind=BackupRun.Kind.BACKUP, status=done)
+    assert visibility_settings.policy_facts(o.workspace, policy, o.admin.id).has_backup

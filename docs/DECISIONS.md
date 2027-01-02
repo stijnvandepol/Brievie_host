@@ -766,6 +766,7 @@ delegated the choices.
   (`CallerThrottle("ai_settings")`), not per client address as setup and pairing are:
   Ninja throttles before the role check, so with a shared address a viewer could use
   up the administrator's attempts and keep them from switching AI off.
+  Raised to 30 per 10 minutes on 2027-01-02: see there.
   `previewAiSettings` writes nothing and is not throttled.
 - **`listAiSuppliers`** gives name, country, host and default model per preset, so the
   form does not repeat them. (`AiStatusLine` still has its own sentence per supplier.)
@@ -7827,3 +7828,41 @@ none of its code, texts, endpoints or migrations is here.
 - **Shard weights** of test files that exist only on `main` are left out.
 - **Already in 0.10.3:** the CI repair for port 443 (199). **Left out:** the contract test against 0.10.2
   (215), which changes nothing in the product.
+
+## 2027-01-02: Three small findings from the test of 0.10.4
+
+- **`updateAiSettings` allows 30 tries per 10 minutes** (was 10), like `updateAiAutopilot`. An
+  administrator looking for the right address of an AI on the own network was locked out for
+  minutes after about ten tries. Still per caller and path, for the reason given with the first
+  limit. Refused tries (422) keep counting: leaving them out needs machinery of its own. The web
+  form already shows the server's sentence for a 429, so nothing changed there.
+- **A `backup_init` that prepared the folder ends "the back-up folder is not ready".** The flag of
+  the start is root's and the command runs as `keeper`, so the message stayed until a back-up had
+  succeeded (see 2026-12-21, B3). The command now leaves a succeeded `BackupRun` of the new kind
+  `init`, which the keeper may already write, and `destination_ready` accepts one that finished
+  after the flag was set. It is written only after the marker, only for a folder and never for an
+  update's fallback. It is no back-up, and the policy text ("Er is nog geen back-up")
+  leaves it out. Not every reader asks for a kind: `status_summary` (last failure, interrupted and
+  open run), `close_interrupted_runs` after a restore and `_earlier_backup` of an update do not.
+  They are safe because an `init` row is always succeeded, has no label and is never open or
+  failed. So nobody may write a failed or open `init` row. The migration changes choices only. The
+  automatic preparation of a start writes none: that start looks at the folder itself. When the row
+  cannot be written, the command still succeeds and the old behaviour remains.
+  Rejected: only explaining the wait in the text (the page would still say something untrue), and
+  letting the command remove the flag (it has no right to, on purpose).
+- **That `backup_init` also ends the failure of a night without the folder.** A failed run with the
+  reason `destination_not_ready` is history once a succeeded `init` row finished after it; otherwise
+  the page kept telling the administrator to run the command they had just run. Only that reason:
+  any other failure stays, also an older one that the `destination_not_ready` failure had covered,
+  because no back-up succeeded since. One rule, `services.current_failures`, for the page and for
+  `backup_status`.
+- **A body that stalls keeps the bare status 499.** `read_body_idle` ends it, and over HTTP/1.1 the
+  client gets `499` without a body instead of `{"code", "message"}`. Read in the source of Caddy
+  2.11.9 and Go's `net/http`, not tried: the failed read cancels the request's context, the
+  proxy's transport reports `context.Canceled`, and `reverse_proxy` then writes the status itself
+  (`w.WriteHeader(499)` in `proxyLoopIteration`) and returns no error. So `handle_errors` never
+  runs and a `handle_errors 499` block would do nothing. (`statusError` also makes a 499, and that one
+  would reach it, but every `context.Canceled` has been answered before it.) It is the same with the body buffered
+  (`request_buffers` 65537: the buffer keeps the read error for later) and on the upload route (0).
+  A body needs a patched Caddy, which we do not want for this: only a client that stalls for 30
+  seconds or stays under 8 KiB/s (an upload: a minute) sees it, and it may not be reading at all.

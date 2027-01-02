@@ -6,11 +6,14 @@ from apps.common.models import BaseModel
 
 
 class BackupRun(BaseModel):
-    """One back-up, check (or later restore test) run. Not a workspace table."""
+    """One back-up or check run, or a prepared back-up folder. Not a workspace table."""
 
     class Kind(models.TextChoices):
         BACKUP = "backup"
         CHECK = "check"
+        # `backup_init` prepared the back-up folder: never a back-up. Always written as
+        # succeeded, never open or failed: some readers of runs do not ask for the kind.
+        INIT = "init"
 
     class Status(models.TextChoices):
         QUEUED = "queued"

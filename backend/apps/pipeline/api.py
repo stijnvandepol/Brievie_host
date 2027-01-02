@@ -156,7 +156,7 @@ def preview_ai_settings(
         **BODY_ERRORS,
     },
     auth=session_auth,
-    throttle=CallerThrottle("ai_settings", "10/10m"),
+    throttle=CallerThrottle("ai_settings", "30/10m"),
     operation_id="updateAiSettings",
     description=(
         "Set how the workspace's letters are read. Web session only: a bearer token "

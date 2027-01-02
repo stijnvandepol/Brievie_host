@@ -13,7 +13,7 @@ from uuid import UUID
 
 from django.conf import settings
 from django.db import DatabaseError, connection, transaction
-from django.db.models import F, Value
+from django.db.models import F, QuerySet, Value
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from procrastinate.contrib.django.models import ProcrastinateJob
@@ -80,7 +80,11 @@ def stderr_ends(stderr: str) -> str:
 
 
 def initialise_destination(
-    *, allow_same_disk: bool, fallback: bool = False, new_disk: bool = False
+    *,
+    allow_same_disk: bool,
+    fallback: bool = False,
+    new_disk: bool = False,
+    record_run: bool = False,
 ) -> str:
     """Prepare the configured destination (or an update's fallback) for the first time;
     returns its kind.
@@ -89,6 +93,10 @@ def initialise_destination(
     (`destination_prepared_before`, 0.9.9): it is most likely the empty folder an unplugged
     disk leaves. As root, an empty folder of another user becomes the keeper's first, as the
     start does (`apps.installer.backup_folder.prepare_owner`), so the next start can write.
+
+    `record_run` (`backup_init`): leave a row that says so once the marker is written, for the
+    status of a running server (`schedule.destination_ready`). The start needs none: it looks
+    at the folder itself afterwards, and may run before the table exists.
     """
     if not fallback and not new_disk and _unready_folder_after_earlier():
         raise BackupError("destination_prepared_before")
@@ -99,9 +107,29 @@ def initialise_destination(
         destination.initialise(
             allow_same_disk=allow_same_disk, owner_uid=owner_uid, fallback=fallback
         )
+    kind = destination.destination_kind()
     if not fallback:
         remember_prepared()
-    return destination.destination_kind()
+        if record_run and kind == "folder":
+            _record_prepared_folder()
+    return kind
+
+
+def _record_prepared_folder() -> None:
+    """Best effort: the folder is prepared; without the row the status says so only after the
+    next back-up that succeeds, or a restart."""
+    now = timezone.now()
+    try:
+        with transaction.atomic():
+            BackupRun.objects.create(
+                kind=BackupRun.Kind.INIT,
+                status=BackupRun.Status.SUCCEEDED,
+                destination_kind="folder",
+                started_at=now,
+                finished_at=now,
+            )
+    except DatabaseError as error:
+        logger.warning("backup: the prepared folder was not recorded (%s)", type(error).__name__)
 
 
 def _unready_folder_after_earlier() -> bool:
@@ -915,6 +943,26 @@ def _destination_kind_for_status() -> str:
         return "?"
 
 
+def prepared_folders() -> QuerySet[BackupRun]:
+    """The times `backup_init` prepared the back-up folder (`_record_prepared_folder`)."""
+    return BackupRun.objects.filter(
+        kind=BackupRun.Kind.INIT,
+        status=BackupRun.Status.SUCCEEDED,
+        destination_kind="folder",
+    )
+
+
+def current_failures(runs: QuerySet[BackupRun]) -> QuerySet[BackupRun]:
+    """The failed runs among `runs`, without those a later `backup_init` solved: a folder that
+    was not ready. No other failure is solved by it. The page and `backup_status` both ask
+    this."""
+    failed = runs.filter(status=BackupRun.Status.FAILED)
+    prepared = prepared_folders().order_by("-finished_at").first()
+    if prepared is None:
+        return failed
+    return failed.exclude(reason_code="destination_not_ready", finished_at__lt=prepared.finished_at)
+
+
 def status_summary() -> BackupStatus:
     # An update's fallback is no back-up: it never counts, fails or is interrupted here.
     runs = BackupRun.objects.exclude(destination_kind=UPDATE_FALLBACK_KIND).order_by("-created_at")
@@ -934,7 +982,7 @@ def status_summary() -> BackupStatus:
         last_check=runs.filter(
             kind=BackupRun.Kind.CHECK, status=BackupRun.Status.SUCCEEDED
         ).first(),
-        last_failure=runs.filter(status=BackupRun.Status.FAILED).first(),
+        last_failure=current_failures(runs).first(),
         last_interrupted=interrupted.first(),
         open_run=runs.filter(status__in=OPEN_STATUSES).first(),
     )
