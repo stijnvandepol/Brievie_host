@@ -7847,3 +7847,13 @@ none of its code, texts, endpoints or migrations is here.
   cannot be written, the command still succeeds and the old behaviour remains.
   Rejected: only explaining the wait in the text (the page would still say something untrue), and
   letting the command remove the flag (it has no right to, on purpose).
+- **A body that stalls keeps the bare status 499.** `read_body_idle` ends it, and over HTTP/1.1 the
+  client gets `499` without a body instead of `{"code", "message"}`. Read in the source of Caddy
+  2.11.9 and Go's `net/http`, not tried: the failed read cancels the request's context, the
+  proxy's transport reports `context.Canceled`, and `reverse_proxy` then writes the status itself
+  (`w.WriteHeader(499)` in `proxyLoopIteration`) and returns no error. So `handle_errors` never
+  runs and a `handle_errors 499` block would do nothing. (`statusError` also makes a 499, and that one
+  would reach it, but every `context.Canceled` has been answered before it.) It is the same with the body buffered
+  (`request_buffers` 65537: the buffer keeps the read error for later) and on the upload route (0).
+  A body needs a patched Caddy, which we do not want for this: only a client that stalls for 30
+  seconds or stays under 8 KiB/s (an upload: a minute) sees it, and it may not be reading at all.
