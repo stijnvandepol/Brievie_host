@@ -766,6 +766,7 @@ delegated the choices.
   (`CallerThrottle("ai_settings")`), not per client address as setup and pairing are:
   Ninja throttles before the role check, so with a shared address a viewer could use
   up the administrator's attempts and keep them from switching AI off.
+  Raised to 30 per 10 minutes on 2027-01-02: see there.
   `previewAiSettings` writes nothing and is not throttled.
 - **`listAiSuppliers`** gives name, country, host and default model per preset, so the
   form does not repeat them. (`AiStatusLine` still has its own sentence per supplier.)
@@ -7827,3 +7828,11 @@ none of its code, texts, endpoints or migrations is here.
 - **Shard weights** of test files that exist only on `main` are left out.
 - **Already in 0.10.3:** the CI repair for port 443 (199). **Left out:** the contract test against 0.10.2
   (215), which changes nothing in the product.
+
+## 2027-01-02: Three small findings from the test of 0.10.4
+
+- **`updateAiSettings` allows 30 tries per 10 minutes** (was 10), like `updateAiAutopilot`. An
+  administrator looking for the right address of an AI on the own network was locked out for
+  minutes after about ten tries. Still per caller and path, for the reason given with the first
+  limit. Refused tries (422) keep counting: leaving them out needs machinery of its own. The web
+  form already shows the server's sentence for a 429, so nothing changed there.

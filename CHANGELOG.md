@@ -88,6 +88,12 @@ de AI op pauze.
   op je eigen netwerk ligt. In 0.10.4 staat daar "Geen bruikbaar antwoord. De tekst kan wel verstuurd
   zijn.". Regels die er al staan, veranderen niet.
 
+### Opgelost
+
+- **Meer pogingen bij het instellen van de AI.** Zocht je het juiste adres van je eigen AI? Dan moest
+  je na ongeveer tien keer opslaan een paar minuten wachten. Je kunt nu dertig keer opslaan in tien
+  minuten.
+
 ## [0.10.4] - 2027-01-01
 
 Reparaties voor de veiligheid en voor je back-up. Gebruiken meer mensen dezelfde browser, gebruik je AI

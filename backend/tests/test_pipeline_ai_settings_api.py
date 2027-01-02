@@ -392,16 +392,17 @@ def test_suppliers_have_a_name_and_a_country(client: Client, ws_a: Workspace) ->
 
 
 def test_changing_the_ai_is_throttled(admin: Client, ws_a: Workspace) -> None:
-    codes = [put(admin, ws_a, {"mode": "off"}).status_code for _ in range(11)]
+    # Room for an administrator who is looking for the address of their own AI.
+    codes = [put(admin, ws_a, {"mode": "off"}).status_code for _ in range(31)]
 
-    assert codes == [200] * 10 + [429]
+    assert codes == [200] * 30 + [429]
 
 
 def test_somebody_else_cannot_use_up_the_administrators_attempts(
     admin: Client, ws_a: Workspace
 ) -> None:
     viewer = as_role(Client(), ws_a, "viewer")
-    assert {put(viewer, ws_a, {"mode": "off"}).status_code for _ in range(12)} == {403, 429}
+    assert {put(viewer, ws_a, {"mode": "off"}).status_code for _ in range(32)} == {403, 429}
 
     assert put(admin, ws_a, {"mode": "off"}).status_code == 200
 
