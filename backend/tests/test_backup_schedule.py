@@ -155,6 +155,13 @@ def test_the_fallback_of_an_update_is_no_back_up_for_the_night(configured_folder
     assert run.requested_by == "schedule"
 
 
+def test_a_prepared_folder_is_no_back_up_for_the_night(configured_folder: Path) -> None:
+    succeeded(1, kind="init")
+    run = schedule.request_nightly()
+    assert run is not None
+    assert run.kind == BackupRun.Kind.BACKUP
+
+
 def test_a_due_night_defers_one_run_once(configured_folder: Path) -> None:
     succeeded(30)
     first = schedule.request_nightly()

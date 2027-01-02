@@ -93,6 +93,8 @@ de AI op pauze.
 - **Meer pogingen bij het instellen van de AI.** Zocht je het juiste adres van je eigen AI? Dan moest
   je na ongeveer tien keer opslaan een paar minuten wachten. Je kunt nu dertig keer opslaan in tien
   minuten.
+- **De melding "De back-upmap is niet klaar" verdwijnt na `backup_init`.** Zette je een nieuwe schijf
+  klaar? Dan bleef die melding staan tot de eerste back-up gelukt was.
 
 ## [0.10.4] - 2027-01-01
 

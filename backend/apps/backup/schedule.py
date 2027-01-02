@@ -86,8 +86,8 @@ class WebStatus:
     last_check_at: datetime | None
     running: bool
     late: bool
-    # 0.9.9: False while the start saw `/backup` without its marker and no back-up
-    # succeeded since (an unplugged disk): the status says so before the night.
+    # 0.9.9: False while the start saw `/backup` without its marker, and no
+    # `backup_init` or back-up succeeded since (an unplugged disk): said before the night.
     destination_ready: bool = True
     # When a new installation's first back-up comes; None once one succeeded, without a
     # destination, and when that moment has passed.
@@ -97,16 +97,19 @@ class WebStatus:
 
 
 def destination_ready(word: str) -> bool:
-    """The flag of the start (`admin_flags.BACKUP_NOT_READY`), unless a back-up succeeded
-    after it was set (a `backup_init` since: the flag stays until the next start)."""
+    """The flag of the start (`admin_flags.BACKUP_NOT_READY`), unless a `backup_init` wrote the
+    marker or a back-up succeeded after it was set: the flag is root's and stays until the
+    next start."""
     if word != "folder":
         return True
     since = legacy_keys.flag_set_at(Path(FLAGS_DIR) / admin_flags.BACKUP_NOT_READY)
     if since is None:
         return True
     moment = datetime.fromtimestamp(since, tz=UTC)
-    return (
-        _real_backups().filter(status=BackupRun.Status.SUCCEEDED, finished_at__gt=moment).exists()
+    prepared = BackupRun.objects.filter(kind=BackupRun.Kind.INIT, destination_kind="folder")
+    return any(
+        runs.filter(status=BackupRun.Status.SUCCEEDED, finished_at__gt=moment).exists()
+        for runs in (prepared, _real_backups())
     )
 
 

@@ -11,6 +11,7 @@ from unittest import mock
 import pytest
 from django.core.management import call_command
 from django.core.management.base import CommandError
+from django.db import DatabaseError
 from django.utils import timezone, translation
 from pytest_django import Settings
 
@@ -274,6 +275,83 @@ def test_a_back_up_after_the_flag_makes_it_ready_again(
         finished_at=timezone.now(),
     )
     assert schedule.status().destination_ready is True
+
+
+def _flag_of_an_hour_ago(flags: Path) -> None:
+    flag = flags / admin_flags.BACKUP_NOT_READY
+    flag.write_bytes(b"1")
+    past = (timezone.now() - timedelta(hours=1)).timestamp()
+    os.utime(flag, (past, past))
+
+
+def test_a_backup_init_after_the_flag_makes_it_ready(
+    mount: Path, flags: Path, fake_restic: FakeBinary
+) -> None:
+    """Test of 0.10.4: the page said "not ready" until the first back-up had succeeded."""
+    _flag_of_an_hour_ago(flags)
+    assert schedule.status().destination_ready is False
+    call_command("backup_init", "--new-disk")
+    run = BackupRun.objects.get()
+    assert (run.kind, run.status) == (BackupRun.Kind.INIT, BackupRun.Status.SUCCEEDED)
+    assert (run.destination_kind, run.requested_by) == ("folder", "cli")
+    assert schedule.status().destination_ready is True
+
+
+def test_a_backup_init_from_before_this_start_does_not_make_it_ready(
+    mount: Path, flags: Path, fake_restic: FakeBinary
+) -> None:
+    call_command("backup_init")
+    BackupRun.objects.update(finished_at=timezone.now() - timedelta(hours=2))
+    _flag_of_an_hour_ago(flags)
+    assert schedule.status().destination_ready is False
+
+
+def test_a_prepared_folder_is_no_back_up(mount: Path, fake_restic: FakeBinary) -> None:
+    call_command("backup_init")
+    status = schedule.status()
+    assert (status.last_success_at, status.last_check_at) == (None, None)
+    assert (status.late, status.running) == (True, False)
+    assert services.succeeded_within(1) is False
+    summary = services.status_summary()
+    assert (summary.last_success, summary.last_check, summary.open_run) == (None, None, None)
+
+
+def test_only_a_marker_of_an_own_folder_is_recorded(
+    mount: Path, fake_restic: FakeBinary, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.backup.errors import BackupError
+
+    def refuse(**_: object) -> None:
+        raise BackupError("same_disk")
+
+    with monkeypatch.context() as patched:
+        patched.setattr(destination, "initialise", refuse)
+        with pytest.raises(CommandError):
+            call_command("backup_init")
+    assert not BackupRun.objects.exists()
+    # An update's emergency folder is no destination of its own.
+    call_command("backup_init", "--update-fallback")
+    assert (mount / destination.MARKER_NAME).is_file()
+    assert not BackupRun.objects.exists()
+
+
+def test_a_remote_destination_is_not_recorded(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.BRIEVIE_BACKUP_DIR_SET = False
+    settings.BRIEVIE_BACKUP_REPOSITORY = "s3:https://s3.example.com/back-up"
+    monkeypatch.setattr(destination, "initialise", lambda **kwargs: None)
+    assert services.initialise_destination(allow_same_disk=False, record_run=True) == "s3"
+    assert not BackupRun.objects.exists()
+
+
+def test_the_folder_is_prepared_also_when_that_cannot_be_recorded(
+    mount: Path, fake_restic: FakeBinary, capsys: pytest.CaptureFixture[str]
+) -> None:
+    with mock.patch.object(BackupRun.objects, "create", side_effect=DatabaseError("no")):
+        call_command("backup_init")
+    assert (mount / destination.MARKER_NAME).is_file()
+    assert capsys.readouterr().out.strip() == "De back-up is ingesteld."
 
 
 def test_the_flag_counts_only_for_a_folder(flags: Path) -> None:

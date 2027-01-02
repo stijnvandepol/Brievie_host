@@ -19,7 +19,7 @@ class BackupStatusOut(Schema):
     # A destination is set but the last good back-up is older than 36 hours (or none yet).
     late: bool
     # 0.9.9: False when the start saw the back-up folder without Brievie's marker (often a
-    # back-up disk that is not connected) and no back-up succeeded since.
+    # back-up disk that is not connected) and no `backup_init` or back-up succeeded since.
     destination_ready: bool = True
     # When a new installation's first back-up comes. null once one succeeded, without a
     # destination, and when that moment passed without one.

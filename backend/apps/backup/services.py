@@ -80,7 +80,11 @@ def stderr_ends(stderr: str) -> str:
 
 
 def initialise_destination(
-    *, allow_same_disk: bool, fallback: bool = False, new_disk: bool = False
+    *,
+    allow_same_disk: bool,
+    fallback: bool = False,
+    new_disk: bool = False,
+    record_run: bool = False,
 ) -> str:
     """Prepare the configured destination (or an update's fallback) for the first time;
     returns its kind.
@@ -89,6 +93,10 @@ def initialise_destination(
     (`destination_prepared_before`, 0.9.9): it is most likely the empty folder an unplugged
     disk leaves. As root, an empty folder of another user becomes the keeper's first, as the
     start does (`apps.installer.backup_folder.prepare_owner`), so the next start can write.
+
+    `record_run` (`backup_init`): leave a row that says so once the marker is written, for the
+    status of a running server (`schedule.destination_ready`). The start needs none: it looks
+    at the folder itself afterwards, and may run before the table exists.
     """
     if not fallback and not new_disk and _unready_folder_after_earlier():
         raise BackupError("destination_prepared_before")
@@ -99,9 +107,29 @@ def initialise_destination(
         destination.initialise(
             allow_same_disk=allow_same_disk, owner_uid=owner_uid, fallback=fallback
         )
+    kind = destination.destination_kind()
     if not fallback:
         remember_prepared()
-    return destination.destination_kind()
+        if record_run and kind == "folder":
+            _record_prepared_folder()
+    return kind
+
+
+def _record_prepared_folder() -> None:
+    """Best effort: the folder is prepared; without the row the status says so only after the
+    next back-up that succeeds, or a restart."""
+    now = timezone.now()
+    try:
+        with transaction.atomic():
+            BackupRun.objects.create(
+                kind=BackupRun.Kind.INIT,
+                status=BackupRun.Status.SUCCEEDED,
+                destination_kind="folder",
+                started_at=now,
+                finished_at=now,
+            )
+    except DatabaseError as error:
+        logger.warning("backup: the prepared folder was not recorded (%s)", type(error).__name__)
 
 
 def _unready_folder_after_earlier() -> bool:

@@ -7836,3 +7836,14 @@ none of its code, texts, endpoints or migrations is here.
   minutes after about ten tries. Still per caller and path, for the reason given with the first
   limit. Refused tries (422) keep counting: leaving them out needs machinery of its own. The web
   form already shows the server's sentence for a 429, so nothing changed there.
+- **A `backup_init` that prepared the folder ends "the back-up folder is not ready".** The flag of
+  the start is root's and the command runs as `keeper`, so the message stayed until a back-up had
+  succeeded (see 2026-12-21, B3). The command now leaves a succeeded `BackupRun` of the new kind
+  `init`, which the keeper may already write, and `destination_ready` accepts one that finished
+  after the flag was set. It is written only after the marker, only for a folder and never for an
+  update's fallback. It is no back-up: every reader asks for the kind `backup` or `check`, and the
+  policy text ("Er is nog geen back-up") leaves it out. The migration changes choices only. The
+  automatic preparation of a start writes none: that start looks at the folder itself. When the row
+  cannot be written, the command still succeeds and the old behaviour remains.
+  Rejected: only explaining the wait in the text (the page would still say something untrue), and
+  letting the command remove the flag (it has no right to, on purpose).
